@@ -16,3 +16,7 @@ The operator approved promoting the existing index to `latest` without a native 
 ## 0.7.0 release qualification amendment
 
 Use the [0.7.0 qualification plan](../standalone-binary-delivery/release-0.7.0.md#docker-hub) for the exact stable `0.7.0` alias. This is a separate release-specific exception, not a reuse or extension of the first promotion. Complete the `0.7.0` public version checks first. Alias destination, authorization, exact-index copy, no versioned-tag writes and anonymous readback requirements are unchanged.
+
+## 0.7.1 release qualification amendment
+
+Apply [the exact 0.7.1 policy](../standalone-binary-delivery/release-0.7.1.md) after the matching versioned receipt. Keep the safe destination checks and exact raw-index promotion; record amd64 `not_run` and verify public equality by alias, version and digest. Historical first promotion and 0.7.0 decisions are unchanged.

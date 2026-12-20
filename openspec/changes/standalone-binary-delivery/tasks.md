@@ -24,3 +24,9 @@ The operator approved shipping the Windows x64 archive for 0.6.0 without Windows
 - [x] Apply the approved [0.7.0 qualification plan](release-0.7.0.md): extend the local Windows exception to exact `0.7.0`, preserving ZIP identity/digest and native macOS/Linux arm64 requirements. Update the maintainer instructions.
 - [x] Exercise the local PH-34 positive and denial cases, including evidence sensitivity on disposable copies.
 - [ ] Verify and retain the exact `0.7.0` candidate matrix. Do not provision a Windows runner or run ConPTY for this release; retain Windows runtime as `not_run`.
+
+## 0.7.1 release qualification amendment
+
+- [x] Approve the complete [0.7.1 plan](release-0.7.1.md); implement the exact Windows exception and maintainer guide; exercise both PH-34 cases, including denial and sensitivity, and preserve the historical receipts.
+- [ ] Prepare the reconciled clean 0.7.1 source revision, including source gates and exact dependency compatibility trial; qualify npm and all three archives, including both native arm64 runs and Windows `not_run`.
+- [ ] Verify and publish the exact stable artifact matrix and anonymous npm/GitHub consumer readbacks only after all channel prerequisites pass. Preserve the active local launcher.

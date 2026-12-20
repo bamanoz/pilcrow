@@ -259,10 +259,19 @@ scopes:
     PH-32.presentation-diagnostics:
       evidence:
         - "node-test::test/terminal-theme.test.ts::PH-32 observes owned tool presentation without user content"
+    PH-25.missing-tool-result:
+      evidence:
+        - "node-test::test/context-transcript.test.ts::PH-25 reports missing transcript tool results without committing the edit"
+    PH-25.orphan-tool-result:
+      evidence:
+        - "node-test::test/context-transcript.test.ts::PH-25 reports orphan transcript tool results without committing the edit"
   publish-dockerhub-image:
     PH-35.release-0.7.0-matrix:
       evidence:
         - "node-test::test/docker-release.test.ts::PH-35 qualifies both exact 0.7.0 Docker children without an amd64 runtime pass"
+    PH-35.release-0.7.1-matrix:
+      evidence:
+        - "node-test::test/docker-release.test.ts::PH-35 qualifies both exact 0.7.1 Docker children without an amd64 runtime pass"
     PH-35.release-denial:
       evidence:
         - "node-test::test/docker-release.test.ts::PH-35 gate denies unsafe Docker Hub promotion and reports the preflight failure"

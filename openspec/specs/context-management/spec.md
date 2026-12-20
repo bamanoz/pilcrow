@@ -133,3 +133,17 @@ Pilcrow MUST expose the same writable working conversation to model Bash and bot
 #### Scenario: The canonical Bash context path is invocation-local
 - **WHEN** an eligible direct or nested model Bash invocation receives an editable file
 - **THEN** only `PILCROW_CONTEXT_FILE` is supplied by Pilcrow, it points to that invocation's file and is unavailable in ineligible Bash, and ambient spoofed values cannot grant context access
+
+<!-- focused-spec:id=PH-25.missing-tool-result -->
+#### Scenario: A transcript edit missing tool results is rejected with actionable feedback
+- **WHEN** an otherwise valid model Bash or Codemode transcript edit retains one or more tool calls but omits one or more of their corresponding results, and any results still present match in order
+- **THEN** Pilcrow rejects the edit without changing the last accepted projection, and the editing invocation's error result includes: `[missing_tool_result] Transcript edit rejected: a tool call is missing its result. Keep the call and its result together, or remove both. Context unchanged.`
+- **AND** the same code and English text are used regardless of which tool lost its result; the diagnostic includes no transcript contents, tool names or identifiers, and does not repair history or retry the edit automatically
+- **AND** with local diagnostics enabled, the correlated `context.edit` span and completion log report the denial with reason `missing_tool_result`, and the existing count and duration metrics are emitted; disabled diagnostics emit no `context.edit` signals
+
+<!-- focused-spec:id=PH-25.orphan-tool-result -->
+#### Scenario: A transcript edit with orphan tool results is rejected with actionable feedback
+- **WHEN** model Bash or Codemode submits an otherwise valid working transcript edit containing one or more tool results whose call IDs are absent from the draft, with no other pairing defects
+- **THEN** Pilcrow rejects the edit without changing the last accepted projection, and the editing invocation’s error result includes: `[orphan_tool_result] Transcript edit rejected: a tool result is missing its call. Restore the complete tool batch, or remove it in full. Context unchanged.`
+- **AND** the diagnostic contains no transcript contents, tool names or IDs; Pilcrow neither repairs nor retries the edit automatically
+- **AND** with local diagnostics enabled, the correlated `context.edit` span and completion log report the denial with reason `orphan_tool_result`, and the existing count and duration metrics are emitted; disabled diagnostics emit no `context.edit` signals

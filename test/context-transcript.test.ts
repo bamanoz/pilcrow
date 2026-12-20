@@ -355,6 +355,185 @@ test('PH-25 reports correlated content-free transcript outcomes', async t => {
   assert.doesNotMatch(off.stderr,/context\.edit/);
 });
 
+test('PH-25 reports missing transcript tool results without committing the edit', async t => {
+  const diagnostic = '[missing_tool_result] Transcript edit rejected: a tool call is missing its result. '
+    + 'Keep the call and its result together, or remove both. Context unchanged.';
+  const generic = 'Invalid, stale, or oversized transcript edit. The previous context is unchanged.';
+  const seed = (id: string, name: 'bash' | 'codemode') => name === 'bash'
+    ? toolCall(id, name, { command: 'printf PRIVATE_BASH_SENTINEL' })
+    : toolCall(id, name, { language: 'js', code: 'print("PRIVATE_CODEMODE_SENTINEL")' });
+  const edit = (id: string, name: 'bash' | 'codemode', script: string) => {
+    const body = 'const fs = await import("node:fs/promises"); ' + script;
+    return name === 'codemode' ? toolCall(id, name, { language: 'js', code: 'const p = await context_path(); ' + body })
+      : toolCall(id, name, { command: "node --input-type=module -e '" + ('const p = process.env.PILCROW_CONTEXT_FILE; ' + body).replaceAll("'", "'\"'\"'") + "'" });
+  };
+  const draft = 'const x = JSON.parse(await fs.readFile(p, "utf8")); '
+    + 'const i = x.messages.findIndex(m => m.role === "toolResult" && m.toolCallId === "historical-first"); '
+    + 'if (i < 1 || x.messages[i-1].role !== "assistant") throw new Error("Test seed missing"); '
+    + 'x.messages.find(m => m.role === "user").content = [{type:"text", text:"PROPOSED_PRIVATE_PREFIX"}]; ';
+  const save = 'await fs.writeFile(p, JSON.stringify(x));';
+  const toolResults = (request: ProviderRequest) => request.messages.filter(m => m.role === 'tool');
+  const userText = (request: ProviderRequest) => JSON.stringify(request.messages.filter(m => m.role === 'user'));
+  const editSignals = (stderr: string) => stderr.trim().split('\n').filter(Boolean)
+    .map(line => JSON.parse(line)).filter(record => record.operation === 'context.edit');
+
+  for (const [editor, missingTool, parallel, enabled] of [
+    ['bash', 'codemode', false, true], ['codemode', 'bash', true, true], ['codemode', 'bash', false, false],
+  ] as const) {
+    const f = await fixture(t);
+    const first = seed('historical-first', missingTool);
+    const second = seed('historical-second', 'codemode');
+    const seedBatch = parallel ? { delta: { tool_calls: [...first.delta.tool_calls!,
+      ...second.delta.tool_calls!.map(call => ({ ...call, index: 1 }))] } } : first;
+    const history = parallel ? ['historical-first', 'historical-second'] : ['historical-first'];
+    f.script(seedBatch, text('SEEDED'), edit('missing-edit', editor, draft + 'x.messages.splice(i, 1); ' + save), text('REJECTED'),
+      ...(parallel ? [] : [edit('generic-edit', editor, 'await fs.writeFile(p, "broken");'), text('GENERIC_REJECTED'),
+        edit('repaired-edit', editor, draft + 'x.messages.splice(i-1, 2); ' + save), text('REPAIRED')]));
+    const run = await f.run(parallel ? ['ORIGINAL_PRIVATE_PREFIX', 'REJECT_EDIT']
+      : ['ORIGINAL_PRIVATE_PREFIX', 'REJECT_EDIT', 'REJECT_MALFORMED', 'ACCEPT_REPAIR'], [], { env: { PILCROW_DIAGNOSTICS: enabled ? '1' : '0' } });
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(f.requests.length, parallel ? 4 : 8);
+    const rejected = f.requests[3];
+    assert.deepEqual(toolResults(rejected).map(m => m.tool_call_id), [...history, 'missing-edit']);
+    assert.deepEqual(toolResults(rejected).slice(0, -1), toolResults(f.requests[1]));
+    const output = toolResults(rejected).at(-1)!.content.trim();
+    assert.equal(output.split('\n').at(-1), diagnostic);
+    assert.doesNotMatch(output, /PRIVATE_|historical-first|historical-second|pilcrow-transcript-/);
+    assert.match(userText(rejected), /ORIGINAL_PRIVATE_PREFIX/);
+    const ends = run.events.flatMap(e => e.type === 'tool_execution_end' ? [e] : []);
+    assert.equal(ends.find(e => e.toolCallId === 'missing-edit')?.isError, true);
+    assert.deepEqual(ends.filter(e => history.includes(e.toolCallId)).map(e => e.toolCallId).sort(), [...history].sort());
+    assert.ok(f.requests.slice(0, -1).every(request => !userText(request).includes('PROPOSED_PRIVATE_PREFIX')));
+    if (!parallel) {
+      assert.equal(toolResults(f.requests[5]).at(-1)!.content.trim().split('\n').at(-1), generic);
+      assert.match(userText(f.requests[5]), /ORIGINAL_PRIVATE_PREFIX/);
+      const repaired = f.requests[7];
+      assert.match(userText(repaired), /PROPOSED_PRIVATE_PREFIX/);
+      assert.doesNotMatch(userText(repaired), /ORIGINAL_PRIVATE_PREFIX/);
+      assert.ok(!toolResults(repaired).some(m => history.includes(m.tool_call_id)));
+      assert.deepEqual(toolResults(repaired).filter(m => m.tool_call_id === 'repaired-edit').map(m => m.content.includes(diagnostic)), [false]);
+    } else {
+      assert.doesNotMatch(userText(rejected), /PROPOSED_PRIVATE_PREFIX/);
+    }
+    const signals = editSignals(run.stderr);
+    assert.doesNotMatch(run.stderr, /PRIVATE_PREFIX|PRIVATE_BASH_SENTINEL|PRIVATE_CODEMODE_SENTINEL|historical-first|historical-second|missing-edit|pilcrow-transcript-/);
+    if (!enabled) { assert.deepEqual(signals, []); continue; }
+    const spans = signals.filter(r => r.signal === 'span');
+    assert.deepEqual(spans.map(r => [r.outcome, r.reason]), parallel ? [['denied', 'missing_tool_result']]
+      : [['denied', 'missing_tool_result'], ['denied', 'invalid_manifest'], ['success', undefined]]);
+    for (const span of spans) {
+      const [start, count, duration, log] = signals.filter(r => r.run_id === span.run_id && r.operation_id === span.operation_id);
+      assert.equal(start, span);
+      assert.ok(span.run_id && span.operation_id && span.duration_ms >= 0);
+      assert.deepEqual([count.signal, count.name, count.value, count.outcome], ['metric', 'pilcrow_operations_total', 1, span.outcome]);
+      assert.deepEqual([duration.signal, duration.name, duration.value, duration.outcome], ['metric', 'pilcrow_operation_duration_ms', span.duration_ms, span.outcome]);
+      assert.deepEqual([log.signal, log.event, log.outcome, log.reason], ['log', 'operation_finished', span.outcome, span.reason]);
+    }
+  }
+});
+
+test('PH-25 reports orphan transcript tool results without committing the edit', async t => {
+  const orphan = '[orphan_tool_result] Transcript edit rejected: a tool result is missing its call. '
+    + 'Restore the complete tool batch, or remove it in full. Context unchanged.';
+  const inverse = '[missing_tool_result] Transcript edit rejected: a tool call is missing its result. '
+    + 'Keep the call and its result together, or remove both. Context unchanged.';
+  const generic = 'Invalid, stale, or oversized transcript edit. The previous context is unchanged.';
+  const history = (request: ProviderRequest) => request.messages.filter(m =>
+    !(m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('[pilcrow meter] ')));
+  const userText = (request: ProviderRequest) => JSON.stringify(request.messages.filter(m => m.role === 'user'));
+  const lastLine = (value: string) => value.trim().split('\n').at(-1);
+  const notices: (string | undefined)[] = [];
+  let orphanReason: string | undefined;
+  for (const [editor, enabled] of [['codemode', true], ['bash', false]] as const) {
+    const f = await fixture(t);
+    const seed = 'historical-orphan-seed-' + editor;
+    const edit = (id: string, script: string) => {
+      const body = 'const fs = await import("node:fs/promises"); ' + script;
+      return editor === 'codemode' ? toolCall(id, editor, { language: 'js', code: 'const p = await context_path(); ' + body })
+        : toolCall(id, editor, { command: "node --input-type=module -e '" + ('const p = process.env.PILCROW_CONTEXT_FILE; ' + body).replaceAll("'", "'\"'\"'") + "'" });
+    };
+    const draft = 'const x = JSON.parse(await fs.readFile(p, "utf8")); const id = ' + JSON.stringify(seed) + '; '
+      + 'const i = x.messages.findIndex(m => m.role === "toolResult" && m.toolCallId === id && m.toolName === "codemode"); '
+      + 'const call = x.messages[i-1]; if (call?.role !== "assistant" || !call.content.some(c => c.type === "toolCall" && c.id === id)) throw new Error("Test seed missing"); '
+      + 'x.messages.find(m => m.role === "user").content = [{type:"text", text:"DRAFT_ORPHAN_PREFIX"}]; ';
+    const save = 'await fs.writeFile(p, JSON.stringify(x));';
+    const denials = enabled ? ['orphan-cut', 'inverse-cut', 'malformed-cut'] : ['orphan-cut'];
+    f.script(toolCall(seed, 'codemode', { language: 'js', code: 'print("ORPHAN_SEED_OUTPUT")' }), text('SEEDED'),
+      edit('orphan-cut', draft + 'x.messages.splice(i-1, 1); ' + save), text('ORPHAN_REJECTED'),
+      ...(enabled ? [edit('inverse-cut', draft + 'x.messages.splice(i, 1); ' + save), text('INVERSE_REJECTED'),
+        edit('malformed-cut', 'await fs.writeFile(p, "broken");'), text('MALFORMED_REJECTED')] : []));
+    const env = { PILCROW_DIAGNOSTICS: enabled ? '1' : '0' };
+    const denied = await f.run(['ORIGINAL_ORPHAN_PREFIX', ...denials], [], { env });
+    assert.equal(denied.code, 0, denied.stderr);
+    assert.equal(f.requests.length, 2 + denials.length * 2);
+    assert.match(f.requests[1].messages.find(m => m.tool_call_id === seed)?.content as string, /ORPHAN_SEED_OUTPUT/);
+    const outcome = (run: typeof denied, id: string, isError: boolean) => {
+      const ends = run.events.filter(e => e.type === 'tool_execution_end' && e.toolCallId === id);
+      assert.equal(ends.length, 1, id);
+      const end = ends[0];
+      assert.ok(end.type === 'tool_execution_end');
+      assert.equal(end.isError, isError, id);
+      return end.result.content.flatMap(c => c.type === 'text' ? [c.text] : []).join('\n');
+    };
+    outcome(denied, seed, false);
+    for (const [offset, id] of denials.entries()) {
+      const before = f.requests[2 + offset * 2], after = f.requests[3 + offset * 2];
+      const kept = history(after);
+      assert.ok(kept.at(-2)?.tool_calls?.some(call => call.id === id));
+      assert.equal(JSON.stringify(kept.slice(0, -2)), JSON.stringify(history(before)), 'context unchanged after ' + id);
+      const tail = kept.at(-1);
+      assert.ok(tail?.role === 'tool' && tail.tool_call_id === id);
+      const actual = lastLine(tail.content);
+      assert.equal(lastLine(outcome(denied, id, true)), actual);
+      if (id === 'orphan-cut') notices.push(actual);
+      else assert.equal(actual, id === 'inverse-cut' ? inverse : generic);
+    }
+    const rejectedEntries = await f.entries();
+    const storedUserText = JSON.stringify(rejectedEntries.filter(e => e.type === 'message' && e.message.role === 'user'));
+    assert.match(storedUserText, /ORIGINAL_ORPHAN_PREFIX/);
+    assert.doesNotMatch(storedUserText, /DRAFT_ORPHAN_PREFIX/);
+    assert.equal(rejectedEntries.filter(e => e.type === 'message' && e.message.role === 'toolResult' && e.message.toolCallId === seed).length, 1);
+
+    const signals = (stderr: string) => stderr.trim().split('\n').filter(Boolean)
+      .map(line => JSON.parse(line)).filter(record => record.operation === 'context.edit');
+    const noPrivateContent = (value: string) => {
+      assert.doesNotMatch(value, /ORPHAN_SEED_OUTPUT|(?:ORIGINAL|DRAFT)_ORPHAN_PREFIX|historical-orphan-seed|orphan-cut|inverse-cut|malformed-cut|repaired-cut|pilcrow-transcript-/);
+      assert.ok(!value.includes(f.root));
+    };
+    noPrivateContent(notices.at(-1)!);
+    noPrivateContent(denied.stderr);
+    if (!enabled) { assert.deepEqual(signals(denied.stderr), []); continue; }
+
+    f.script(edit('repaired-cut', draft + 'x.messages.splice(i-1, 2); ' + save), text('REPAIRED'));
+    const repaired = await f.run('REPAIR_COMPLETE_BATCH', [], { env });
+    assert.equal(repaired.code, 0, repaired.stderr);
+    assert.equal(f.requests.length, 10);
+    const next = f.requests.at(-1)!;
+    assert.match(userText(next), /DRAFT_ORPHAN_PREFIX/);
+    assert.doesNotMatch(userText(next), /ORIGINAL_ORPHAN_PREFIX/);
+    assert.ok(!next.messages.some(m => m.tool_call_id === seed || m.tool_calls?.some(c => c.id === seed)));
+    const repairedOutput = outcome(repaired, 'repaired-cut', false);
+    assert.ok(!repairedOutput.includes('[orphan_tool_result]'));
+    noPrivateContent(repaired.stderr);
+    const allSignals = [...signals(denied.stderr), ...signals(repaired.stderr)];
+    const spans = allSignals.filter(r => r.signal === 'span');
+    assert.deepEqual(spans.map(r => r.outcome), ['denied', 'denied', 'denied', 'success']);
+    assert.deepEqual(spans.slice(1).map(r => r.reason), ['missing_tool_result', 'invalid_manifest', undefined]);
+    for (const span of spans) {
+      const [start, count, duration, log, ...extra] = allSignals.filter(r => r.run_id === span.run_id && r.operation_id === span.operation_id);
+      assert.equal(extra.length, 0);
+      assert.equal(start, span);
+      assert.ok(span.run_id && span.operation_id && typeof span.duration_ms === 'number' && span.duration_ms >= 0);
+      assert.deepEqual([count.signal, count.name, count.value, count.outcome], ['metric', 'pilcrow_operations_total', 1, span.outcome]);
+      assert.deepEqual([duration.signal, duration.name, duration.value, duration.outcome], ['metric', 'pilcrow_operation_duration_ms', span.duration_ms, span.outcome]);
+      assert.deepEqual([log.signal, log.event, log.outcome, log.reason], ['log', 'operation_finished', span.outcome, span.reason]);
+    }
+    orphanReason = spans[0].reason;
+  }
+  assert.deepEqual(notices, [orphan, orphan], 'Codemode and Bash must return the exact orphan notice');
+  assert.equal(orphanReason, 'orphan_tool_result');
+});
+
 async function rpcFor(f: Awaited<ReturnType<typeof fixture>>, launcher = process.env.PILCROW_BIN ?? pc) {
   return new RpcClient({cliPath: launcher, cwd:f.cwd, env:await bunRpcEnvironment(f, launcher),
     args:[...f.modelArgs,'--session-dir',f.sessionDir,'--session',f.session]});

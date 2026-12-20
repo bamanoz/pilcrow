@@ -18,3 +18,7 @@ Reuse local release-stage diagnostics on stderr for `standalone_build`, `standal
 - A rule in the release checklist alone cannot produce or qualify missing artifacts. The checklist is updated at apply, after the contract is agreed.
 - Bundling and installing a separate Bun executable would omit the PATH dependency but is not the selected compiled delivery model. Reimplementing the CLI on Node or changing npm packaging is unnecessary.
 - A one-line download/install script like OMP's is optional follow-up. A verified extract-and-run archive satisfies the immediate need without asking users to execute an internet-fetched script.
+
+## 0.7.1 release qualification amendment
+
+The operator requested the exact `0.7.1` Windows runtime exception. Extend only the exact-version allowlist, retaining Windows ZIP identity and digest and required native macOS/Linux arm64 checks. The complete planned changes, executable selectors, verification and release boundaries are in [the 0.7.1 plan](release-0.7.1.md). Historical 0.6.0 and 0.7.0 decisions are unchanged.

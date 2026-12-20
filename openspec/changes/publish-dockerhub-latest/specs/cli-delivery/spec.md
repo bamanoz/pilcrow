@@ -14,6 +14,11 @@ The public Docker Hub `latest` tag MUST identify the exact multi-platform OCI in
 - **WHEN** stable `0.7.0` has passed its version-specific PH-35 qualification and public verification, including both anonymous pulls and the downloaded native arm64 consumer run, and alias promotion is separately authorized with a safe destination
 - **THEN** promotion copies that exact published two-platform index without requiring amd64 runtime or emulation, records its `not_run` limitation, and verifies that anonymous resolution of `latest`, the version and the index digest returns the same bytes.
 
+#### Scenario: The qualified 0.7.1 index can be promoted with amd64 runtime not run
+
+- **WHEN** stable `0.7.1` has passed its version-specific PH-35 qualification and public verification, including both anonymous pulls and the downloaded native arm64 consumer run, and alias promotion is separately authorized with a safe destination
+- **THEN** promotion copies that exact published two-platform index without requiring amd64 runtime or emulation, records its `not_run` limitation, and verifies that anonymous resolution of `latest`, the version and the index digest returns the same bytes.
+
 #### Scenario: Alias promotion is unsafe or ambiguous
 
 - **WHEN** authorization, qualification, target integrity, or current alias state cannot be established, or a proposed update would replace a newer release

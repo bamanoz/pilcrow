@@ -11,7 +11,7 @@ export const targets = Object.freeze({
 });
 export const checks = Object.freeze(['standalone-cli', 'standalone-python']);
 const name = '@bamanoz/pilcrow';
-const windowsRuntimeExceptions = new Set(['0.6.0', '0.7.0']);
+const windowsRuntimeExceptions = new Set(['0.6.0', '0.7.0', '0.7.1']);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;

@@ -181,7 +181,8 @@ test('PH-08 rejects invalid edits and rolls back a failed parent without touchin
     const following = f.requests[firstAttempt + index + 1];
     assert.equal(toolResult(following, 'call_old').content, prior.content, `projection after ${id}`);
     assert.equal(toolResult(following, id).content, contentText(outcome.content));
-    if (!failed) assert.match(contentText(outcome.content), /Invalid, stale, or oversized transcript edit/);
+    if (id === 'call_broken_pair') assert.match(contentText(outcome.content), /\[missing_tool_result\]/);
+    else if (!failed) assert.match(contentText(outcome.content), /Invalid, stale, or oversized transcript edit/);
     assertUnchangedPrefix(following, baseline);
   }
   assert.match(contentText(toolOutcome(rejected, 'call_failed_parent', true).content), /FIXTURE_SCRIPT_FAILURE/);

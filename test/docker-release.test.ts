@@ -26,9 +26,9 @@ const hash = (json: string) => 'sha256:' + createHash('sha256').update(json).dig
 const manifestType = 'application/vnd.oci.image.manifest.v1+json';
 const configType = 'application/vnd.oci.image.config.v1+json';
 const smoke = fileURLToPath(new URL('../../scripts/docker-release-smoke.mjs', import.meta.url));
-function evidence070() {
+function evidence070(version = '0.7.0') {
   const previous = evidence();
-  const version = '0.7.0', revision = 'd'.repeat(40);
+  const revision = 'd'.repeat(40);
   const candidates = platforms.map((platform, i) => {
     const configJson = JSON.stringify({ os: 'linux', architecture: platform.split('/')[1], config: { Labels: {
       'org.opencontainers.image.source': 'https://github.com/bamanoz/pilcrow',
@@ -73,40 +73,52 @@ test('PH-35 gate denies unsafe Docker Hub promotion and reports the preflight fa
   assert.equal(assess({ ...base, remote: { ...base.remote, state: 'present', digest: sha('e') } }).reason, 'tag-conflict');
   assert.equal(assess({ ...base, remote: { ...base.remote, state: 'present', digest: base.index.digest } }).outcome, 'verify-existing');
   assert.equal(assess({ ...base, remote: { ...base.remote, singleWriter: false } }).reason, 'concurrent-writer-not-controlled');
-  const candidate = evidence070();
-  const [arm, amd] = candidate.candidates;
-  const replace = (index: number, patch: Partial<typeof amd>) => ({ ...candidate,
-    candidates: candidate.candidates.map((child, i) => i === index ? { ...child, ...patch } : child) });
-  assert.equal(assess({ ...candidate, candidates: [arm] }).reason, 'incomplete-matrix');
-  assert.equal(assess(replace(1, { manifestJson: undefined })).reason, 'platform-identity-mismatch');
-  assert.equal(assess(replace(1, { image: sha('f') })).reason, 'platform-identity-mismatch');
-  assert.equal(assess(replace(1, { configJson: amd.configJson + '\n' })).reason, 'platform-identity-mismatch');
-  assert.equal(assess({ ...candidate, revision: 'c'.repeat(40) }).reason, 'platform-identity-mismatch');
-  assert.equal(assess(replace(0, { acceptance: undefined })).reason, 'native-acceptance-missing-or-mismatched');
-  assert.equal(assess(replace(0, { acceptance: { ...arm.acceptance!, image: sha('f') } })).reason, 'native-acceptance-missing-or-mismatched');
-  assert.equal(assess(replace(0, { acceptance: { ...arm.acceptance!, native: false } })).reason, 'native-acceptance-missing-or-mismatched');
-  assert.equal(assess({ ...candidate, remote: { ...candidate.remote, state: 'unknown' } }).reason, 'unknown-tag-state');
-  assert.equal(assess({ ...candidate, remote: { ...candidate.remote, state: 'present', digest: sha('e') } }).reason, 'tag-conflict');
-  const result = spawnSync(process.execPath, [gate], { encoding: 'utf8' });
-  assert.equal(result.status, 1);
-  const log = JSON.parse(result.stdout);
-  assert.equal(log.stage, 'conflict-preflight');
-  assert.equal(log.reason, 'invalid-evidence-file');
-  assert.match(log.runId, /^[a-f0-9-]+$/);
-  assert.ok(log.elapsedMs >= 0);
-  const root = await mkdtemp(join(process.env.PILCROW_TEST_TMPDIR ?? tmpdir(), 'pilcrow-docker-gate-denial-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const file = join(root, 'evidence.json');
-  await writeFile(file, JSON.stringify(replace(1, { configJson: amd.configJson + '\n' })));
-  const denied = spawnSync(process.execPath, [gate, file], { encoding: 'utf8', timeout: 5000 });
-  assert.equal(denied.status, 1, denied.stdout);
-  const blocked = JSON.parse(denied.stdout);
-  assert.equal(blocked.stage, 'conflict-preflight');
-  assert.equal(blocked.outcome, 'blocked');
-  assert.equal(blocked.reason, 'platform-identity-mismatch');
-  assert.match(blocked.runId, /^[a-f0-9-]+$/);
-  assert.ok(blocked.elapsedMs >= 0);
-  assert.equal(blocked.platforms, undefined);
+  for (const exceptedVersion of ['0.7.0', '0.7.1']) {
+    const candidate = evidence070(exceptedVersion);
+    const [arm, amd] = candidate.candidates;
+    const replace = (index: number, patch: Partial<typeof amd>) => ({ ...candidate,
+      candidates: candidate.candidates.map((child, i) => i === index ? { ...child, ...patch } : child) });
+    assert.equal(assess({ ...candidate, candidates: [arm] }).reason, 'incomplete-matrix');
+    assert.equal(assess(replace(1, { manifestJson: undefined })).reason, 'platform-identity-mismatch');
+    assert.equal(assess(replace(1, { image: sha('f') })).reason, 'platform-identity-mismatch');
+    assert.equal(assess(replace(1, { configJson: amd.configJson + '\n' })).reason, 'platform-identity-mismatch');
+    assert.equal(assess({ ...candidate, revision: 'c'.repeat(40) }).reason, 'platform-identity-mismatch');
+    assert.equal(assess(replace(0, { acceptance: undefined })).reason, 'native-acceptance-missing-or-mismatched');
+    assert.equal(assess(replace(0, { acceptance: { ...arm.acceptance!, image: sha('f') } })).reason, 'native-acceptance-missing-or-mismatched');
+    assert.equal(assess(replace(0, { acceptance: { ...arm.acceptance!, native: false } })).reason, 'native-acceptance-missing-or-mismatched');
+    assert.equal(assess({ ...candidate, remote: { ...candidate.remote, state: 'unknown' } }).reason, 'unknown-tag-state');
+    assert.equal(assess({ ...candidate, remote: { ...candidate.remote, state: 'present', digest: sha('e') } }).reason, 'tag-conflict');
+    const wrongSize = JSON.parse(candidate.index.json);
+    wrongSize.manifests[1].size++;
+    const sizeJson = JSON.stringify(wrongSize);
+    assert.equal(assess({ ...candidate, index: { json: sizeJson, digest: hash(sizeJson) } }).reason, 'index-matrix-mismatch');
+    const other = evidence070(exceptedVersion === '0.7.0' ? '0.7.1' : '0.7.0').candidates[1];
+    const staleIndex = JSON.parse(candidate.index.json);
+    staleIndex.manifests[1].digest = other.manifest;
+    staleIndex.manifests[1].size = Buffer.byteLength(other.manifestJson);
+    const staleJson = JSON.stringify(staleIndex);
+    assert.equal(assess({ ...candidate, candidates: [arm, other], index: { json: staleJson, digest: hash(staleJson) } }).reason, 'platform-identity-mismatch');
+    const result = spawnSync(process.execPath, [gate], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    const log = JSON.parse(result.stdout);
+    assert.equal(log.stage, 'conflict-preflight');
+    assert.equal(log.reason, 'invalid-evidence-file');
+    assert.match(log.runId, /^[a-f0-9-]+$/);
+    assert.ok(log.elapsedMs >= 0);
+    const root = await mkdtemp(join(process.env.PILCROW_TEST_TMPDIR ?? tmpdir(), 'pilcrow-docker-gate-denial-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = join(root, 'evidence.json');
+    await writeFile(file, JSON.stringify(replace(1, { configJson: amd.configJson + '\n' })));
+    const denied = spawnSync(process.execPath, [gate, file], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(denied.status, 1, denied.stdout);
+    const blocked = JSON.parse(denied.stdout);
+    assert.equal(blocked.stage, 'conflict-preflight');
+    assert.equal(blocked.outcome, 'blocked');
+    assert.equal(blocked.reason, 'platform-identity-mismatch');
+    assert.match(blocked.runId, /^[a-f0-9-]+$/);
+    assert.ok(blocked.elapsedMs >= 0);
+    assert.equal(blocked.platforms, undefined);
+  }
 });
 
 test('PH-35 qualifies both exact 0.7.0 Docker children without an amd64 runtime pass', async t => {
@@ -125,10 +137,32 @@ test('PH-35 qualifies both exact 0.7.0 Docker children without an amd64 runtime 
     revision: fixture.revision, archive: fixture.archive, index: fixture.index.digest,
     platforms: fixture.candidates.map(({ platform, image, manifest }, i) => ({ platform, image, manifest, runtime: i === 0 ?
       { result: 'passed', native: true } : { result: 'not_run', exception: '0.7.0-linux-amd64-runtime' } })) });
-  const other = { ...fixture, version: '0.7.1', remote: { ...fixture.remote, tag: '0.7.1' } };
+  const other = { ...fixture, version: '0.7.2', remote: { ...fixture.remote, tag: '0.7.2' } };
   assert.deepEqual(assess(other), { outcome: 'blocked', reason: 'invalid-release-input' });
   assert.deepEqual(assess({ ...fixture, remote: { ...fixture.remote, state: 'present', digest: fixture.index.digest } }),
     { ...receipt, outcome: 'verify-existing' });
+});
+
+test('PH-35 qualifies both exact 0.7.1 Docker children without an amd64 runtime pass', async t => {
+  const root = await mkdtemp(join(process.env.PILCROW_TEST_TMPDIR ?? tmpdir(), 'pilcrow-docker-gate-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = evidence070('0.7.1');
+  const file = join(root, 'evidence.json');
+  await writeFile(file, JSON.stringify(fixture));
+  const run = spawnSync(process.execPath, [gate, file], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(run.status, 0, run.stderr || run.stdout);
+  const { runId, elapsedMs, stage, ...receipt } = JSON.parse(run.stdout);
+  assert.equal(stage, 'conflict-preflight');
+  assert.match(runId, /^[a-f0-9-]+$/);
+  assert.ok(elapsedMs >= 0);
+  assert.deepEqual(receipt, { outcome: 'ready-for-explicit-publish', version: '0.7.1',
+    revision: fixture.revision, archive: fixture.archive, index: fixture.index.digest,
+    platforms: fixture.candidates.map(({ platform, image, manifest }, i) => ({ platform, image, manifest, runtime: i === 0 ?
+      { result: 'passed', native: true } : { result: 'not_run', exception: '0.7.1-linux-amd64-runtime' } })) });
+  assert.deepEqual(assess({ ...fixture, remote: { ...fixture.remote, state: 'present', digest: fixture.index.digest } }),
+    { ...receipt, outcome: 'verify-existing' });
+  assert.deepEqual(assess(evidence070('0.7.2')), { outcome: 'blocked', reason: 'invalid-release-input' });
+  assert.deepEqual(assess(evidence070('0.7.1-rc.1')), { outcome: 'blocked', reason: 'invalid-release-input' });
 });
 
 test('the 0.7.0 Docker smoke blocks a nonmatching engine before inspecting or running the image', { skip: process.platform === 'win32' }, async t => {
@@ -138,13 +172,15 @@ test('the 0.7.0 Docker smoke blocks a nonmatching engine before inspecting or ru
 [ "$3" = info ] || exit 29
 printf '%s\\n' '{"OSType":"linux","Architecture":"x86_64"}'
 `, { mode: 0o700 });
-  const run = spawnSync(process.execPath, [smoke, 'fixture-context', 'linux/arm64', sha('1'), root, '0.7.0'],
-    { encoding: 'utf8', timeout: 5000, env: { ...process.env, PATH: root + delimiter + process.env.PATH } });
-  assert.equal(run.status, 1, run.stderr);
-  const logs = run.stdout.trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(logs.map(log => [log.stage, log.outcome, log.reason]), [
-    ['native-engine-check', 'blocked', 'native-engine-platform-mismatch'], ['cleanup', 'passed', undefined],
-  ]);
+  for (const exceptedVersion of ['0.7.0', '0.7.1']) {
+    const run = spawnSync(process.execPath, [smoke, 'fixture-context', 'linux/arm64', sha('1'), root, exceptedVersion],
+      { encoding: 'utf8', timeout: 5000, env: { ...process.env, PATH: root + delimiter + process.env.PATH } });
+    assert.equal(run.status, 1, run.stderr);
+    const logs = run.stdout.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(logs.map(log => [log.stage, log.outcome, log.reason]), [
+      ['native-engine-check', 'blocked', 'native-engine-platform-mismatch'], ['cleanup', 'passed', undefined],
+    ]);
+  }
 });
 
 // Deliberately opt in: neither the regular suite nor discovery should contact Docker.

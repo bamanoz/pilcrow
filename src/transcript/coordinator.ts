@@ -2,7 +2,7 @@ import type { AgentSession, ExtensionAPI } from '@earendil-works/pi-coding-agent
 import type { TranscriptAccess } from './access.js';
 import type { Diagnostics, Finish } from '../diagnostics.js';
 import { TranscriptSession } from './session.js';
-import { materializeTranscript, TranscriptSnapshot, type TranscriptFile, type TranscriptRevision } from './snapshot.js';
+import { InvalidTranscript, materializeTranscript, TranscriptSnapshot, type TranscriptFile, type TranscriptRevision } from './snapshot.js';
 
 type Lease = { file: TranscriptFile; finish: Finish; nestedFailed: boolean };
 type Candidate = { revision: TranscriptRevision; finish: Finish };
@@ -80,9 +80,15 @@ export class TranscriptCoordinator implements TranscriptAccess {
           const revision = await lease.file.read();
           if (revision) this.#candidates.set(toolCallId, { revision, finish: lease.finish });
         }
-      } catch {
-        lease.finish('denied', 'invalid_manifest');
-        return { content: [...content, { type: 'text', text: 'Invalid, stale, or oversized transcript edit. The previous context is unchanged.' }], isError: true };
+      } catch (error) {
+        const reason = error instanceof InvalidTranscript ? error.reason : 'invalid_manifest';
+        const text = {
+          missing_tool_result: '[missing_tool_result] Transcript edit rejected: a tool call is missing its result. Keep the call and its result together, or remove both. Context unchanged.',
+          orphan_tool_result: '[orphan_tool_result] Transcript edit rejected: a tool result is missing its call. Restore the complete tool batch, or remove it in full. Context unchanged.',
+          invalid_manifest: 'Invalid, stale, or oversized transcript edit. The previous context is unchanged.',
+        }[reason];
+        lease.finish('denied', reason);
+        return { content: [...content, { type: 'text', text }], isError: true };
       }
       finally { await lease.file.close().catch(() => undefined); }
     });

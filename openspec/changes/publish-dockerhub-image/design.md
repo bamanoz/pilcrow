@@ -35,3 +35,7 @@ Do not promote a failed candidate or retry uncertain pushes blindly: resolve the
 ## 0.7.0 release qualification amendment
 
 Use the [0.7.0 qualification plan](../standalone-binary-delivery/release-0.7.0.md#docker-hub) for this exact stable version. It preserves both manifests, exact identity, registry protections and anonymous pull verification, but omits both candidate and downloaded Linux amd64 runtime tests and does not require emulation. Native Linux arm64 acceptance remains mandatory. The historical `0.5.0` procedure and outcomes above are unchanged.
+
+## 0.7.1 release qualification amendment
+
+Apply [the exact 0.7.1 policy](../standalone-binary-delivery/release-0.7.1.md): retain both raw OCI platform documents, digest and source identity, registry conflict protection and both anonymous pull checks. Require native Linux arm64 before and after publication; Linux amd64 runtime is `not_run`. Do not emulate it or extend the exception to other versions.

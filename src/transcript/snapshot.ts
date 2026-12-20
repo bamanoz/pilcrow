@@ -24,7 +24,9 @@ const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 const zeroUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
 export class InvalidTranscript extends Error {
-  constructor() { super('Invalid, stale, or oversized working transcript. The previous context is unchanged.'); }
+  constructor(readonly reason: 'invalid_manifest' | 'missing_tool_result' | 'orphan_tool_result' = 'invalid_manifest') {
+    super('Invalid, stale, or oversized working transcript. The previous context is unchanged.');
+  }
 }
 function invalid(): never { throw new InvalidTranscript(); }
 const object = (v: unknown): v is RecordValue => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -76,25 +78,44 @@ function validateBlock(block: unknown, role: Editable['role'], source: Source | 
 }
 export interface TranscriptRevision { prefix: Editable[]; }
 export function validateToolBatches(messages: readonly Message[]): void {
-  const seen = new Set<string>();
+  const callIds = new Set<string>();
+  for (const message of messages) if (message.role === 'assistant') {
+    for (const block of message.content) if (block.type === 'toolCall') {
+      if (callIds.has(block.id)) invalid();
+      callIds.add(block.id);
+    }
+  }
+  const resultIds = new Set<string>();
   const expected: { id: string; name: string }[] = [];
   let index = 0;
+  let missing = false;
+  let orphan = false;
   for (const message of messages) {
     if (message.role === 'toolResult') {
-      const call = expected[index++];
-      if (!call || call.id !== message.toolCallId || call.name !== message.toolName) invalid();
+      if (resultIds.has(message.toolCallId)) invalid();
+      resultIds.add(message.toolCallId);
+      // A call in a different batch is misplaced, not absent.
+      if (!callIds.has(message.toolCallId)) { orphan = true; continue; }
+      // Ordered results may skip calls, but may not match an earlier or foreign call.
+      const start = index;
+      while (index < expected.length && expected[index].id !== message.toolCallId) index++;
+      const call = expected[index];
+      if (!call || call.name !== message.toolName) invalid();
+      if (index !== start) missing = true;
+      index++;
       continue;
     }
     if (message.role === 'system') continue;
-    if (index !== expected.length) invalid();
+    if (index !== expected.length) missing = true;
     index = 0; expected.length = 0;
     if (message.role !== 'assistant') continue;
-    for (const block of message.content) if (block.type === 'toolCall') {
-      if (seen.has(block.id)) invalid();
-      seen.add(block.id); expected.push(block);
-    }
+    for (const block of message.content) if (block.type === 'toolCall') expected.push(block);
   }
-  if (index !== expected.length) invalid();
+  // Diagnose only one kind of omission; mixed pairing defects remain generic.
+  missing ||= index !== expected.length;
+  if (orphan && missing) invalid();
+  if (orphan) throw new InvalidTranscript('orphan_tool_result');
+  if (missing) throw new InvalidTranscript('missing_tool_result');
 }
 export class TranscriptSnapshot {
   readonly revision = randomUUID();
@@ -196,7 +217,10 @@ export async function materializeTranscript(snapshot: TranscriptSnapshot, root =
               atPath.ino !== stat.ino || atPath.dev !== stat.dev || atPath.nlink !== 1 || !await identity()) return invalid();
           return snapshot.read(buffer.subarray(0, offset));
         } finally { await file.close(); }
-      } catch { return invalid(); }
+      } catch (error) {
+        if (error instanceof InvalidTranscript) throw error;
+        return invalid();
+      }
     } };
   } catch (error) { await close(); throw error; }
 }

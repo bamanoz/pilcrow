@@ -10,7 +10,7 @@ const imageConfigType = 'application/vnd.oci.image.config.v1+json';
 const source = 'https://github.com/bamanoz/pilcrow';
 const hash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 
-// The 0.7.0 gate checks these supplied OCI documents even for the child it
+// The 0.7.0 and 0.7.1 gates check these supplied OCI documents even for the child it
 // does not run. Raw JSON strings preserve the bytes covered by each digest.
 function verifyPlatformDocuments(candidate, version, revision) {
   const { manifest, image, manifestJson, configJson, platform } = candidate;
@@ -34,8 +34,8 @@ const fail = reason => ({ outcome: 'blocked', reason });
 // Inputs are operator evidence, not proof of registry state. This command never pushes.
 export function assessRelease(evidence) {
   const { version, revision, archive, recipe, base, index, candidates, remote } = evidence ?? {};
-  const release070 = version === '0.7.0';
-  if ((!release070 && version !== '0.5.0') || !/^[a-f0-9]{40}$/.test(revision ?? '') || ![archive, recipe, base, index?.digest].every(digest)) {
+  const skipAmd64Runtime = version === '0.7.0' || version === '0.7.1';
+  if ((!skipAmd64Runtime && version !== '0.5.0') || !/^[a-f0-9]{40}$/.test(revision ?? '') || ![archive, recipe, base, index?.digest].every(digest)) {
     return fail('invalid-release-input');
   }
   if (!Array.isArray(candidates) || candidates.length !== platforms.length) return fail('incomplete-matrix');
@@ -48,9 +48,9 @@ export function assessRelease(evidence) {
     if (!digest(manifest) || !digest(image) || verified.some(child => child.manifest === manifest || child.image === image)) {
       return fail('invalid-platform-digest');
     }
-    if (release070 && !verifyPlatformDocuments(candidate, version, revision)) return fail('platform-identity-mismatch');
-    if (release070 && platform === 'linux/amd64') {
-      verified.push({ platform, manifest, image, runtime: { result: 'not_run', exception: '0.7.0-linux-amd64-runtime' } });
+    if (skipAmd64Runtime && !verifyPlatformDocuments(candidate, version, revision)) return fail('platform-identity-mismatch');
+    if (skipAmd64Runtime && platform === 'linux/amd64') {
+      verified.push({ platform, manifest, image, runtime: { result: 'not_run', exception: version + '-linux-amd64-runtime' } });
       continue;
     }
     if (acceptance?.result !== 'passed' || acceptance.native !== true || acceptance.enginePlatform !== platform || acceptance.platform !== platform ||
@@ -71,13 +71,13 @@ export function assessRelease(evidence) {
       !platforms.every((platform, i) => imageIndex.manifests.filter(m =>
         m?.mediaType === imageManifestType && m.digest === verified[i].manifest &&
         Number.isSafeInteger(m.size) && m.size > 0 &&
-        (!release070 || m.size === Buffer.byteLength(candidates.find(child => child.platform === platform).manifestJson)) &&
+        (!skipAmd64Runtime || m.size === Buffer.byteLength(candidates.find(child => child.platform === platform).manifestJson)) &&
         m.platform?.os + '/' + m.platform?.architecture === platform).length === 1)) {
     return fail('index-matrix-mismatch');
   }
   if (remote?.repository !== 'docker.io/valerysidorin/pilcrow' || remote.tag !== version || remote.authorized !== true ||
       remote.public !== true || remote.noPayment !== true) return fail('registry-not-qualified');
-  const qualified = outcome => release070 ? { outcome, version, revision, archive, index: index.digest, platforms: verified } : { outcome };
+  const qualified = outcome => skipAmd64Runtime ? { outcome, version, revision, archive, index: index.digest, platforms: verified } : { outcome };
   if (remote.state === 'present') return remote.digest === index.digest ? qualified('verify-existing') : fail('tag-conflict');
   if (remote.state !== 'absent') return fail('unknown-tag-state');
   if (remote.immutable !== true && remote.singleWriter !== true) return fail('concurrent-writer-not-controlled');

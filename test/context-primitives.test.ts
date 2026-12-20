@@ -55,6 +55,36 @@ test('working JSON accepts ordered replacements and opaque references but denies
   await assert.rejects(() => access(file.path), { code: 'ENOENT' });
 });
 
+test('transcript validation distinguishes missing calls from ordered tool result omissions', () => {
+  const a = result('a', 'first'), b = result('b', 'second'), c = result('c', 'third');
+  const d = result('d', 'fourth'), batch = assistant('a', 'b', 'c');
+  const start = user('retained user message'), end = user('boundary');
+  const snapshot = new TranscriptSnapshot([start], model);
+  const draft = JSON.parse(snapshot.bytes.toString());
+  type TestMessage = ReturnType<typeof user> | ReturnType<typeof assistant> | ReturnType<typeof result>;
+  const read = (...messages: TestMessage[]) => snapshot.read(Buffer.from(JSON.stringify({ ...draft,
+    messages: messages.map(m => m.role === 'user' ? { role: m.role, content: [text(m.content)] }
+      : m.role === 'assistant' ? { role: m.role, content: m.content }
+      : { role: m.role, content: m.content, toolCallId: m.toolCallId, toolName: m.toolName }),
+  })));
+  for (const messages of [[assistant('a')], [batch, b, c, end], [batch, a, c], [batch, end],
+    [batch, a, b, end], [batch, end, assistant('d'), d]]) {
+    assert.throws(() => read(...messages), { reason: 'missing_tool_result' });
+  }
+  for (const messages of [[b], [b, d], [b, assistant('d'), d],
+    [batch, a, d, b, c], [batch, a, b, c, d]]) {
+    assert.throws(() => read(...messages), { reason: 'orphan_tool_result' });
+  }
+  for (const messages of [[batch, b, a], [batch, a, a], [batch, d], [d, d],
+    [d, end, assistant('d')], [assistant('d'), end, d], [d, end, assistant('a'), a, d],
+    [batch, { ...a, toolName: 'codemode' }], [assistant('a', 'a')], [assistant('a'), a, assistant('a'), a],
+    [d, batch, a, b, c, a], [batch, end, assistant('d'), { ...d, toolName: 'codemode' }]]) {
+    assert.throws(() => read(...messages), { reason: 'invalid_manifest' });
+  }
+  assert.ok(read(start, batch, a, b, c, end, assistant('d'), d));
+  assert.ok(read(start, end));
+});
+
 test('native revision isolation keeps the original branch until publication and never doubles usage', async t => {
   const directory = await workingDir(t), sessionDir = join(directory, 'sessions'); await mkdir(sessionDir);
   const original = SessionManager.create(directory, sessionDir);

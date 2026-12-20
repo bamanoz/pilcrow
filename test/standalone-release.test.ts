@@ -62,18 +62,20 @@ test('PH-34 complete standalone matrix records the exact release bytes', async t
   assert.deepEqual(JSON.parse(await readFile(join(f.dest, 'release.json'), 'utf8')), manifest);
   assert.equal(await readFile(join(f.dest, 'SHA256SUMS'), 'utf8'), f.entries.map(x => `${x.build.sha256}  ${x.build.artifact}\n`).join(''));
   signals(run.stderr, 'success');
-  const excepted = await inputs(t, '0.7.0');
-  const windows = excepted.entries.at(-1)!;
-  await rm(windows.path + '.acceptance.json');
-  const allowed = excepted.run();
-  assert.equal(allowed.status, 0, allowed.stderr);
-  const release = JSON.parse(allowed.stdout);
-  assert.deepEqual([release.version, release.commit], ['0.7.0', commit]);
-  assert.deepEqual(release.standalone.at(-1), { target: 'windows-x64', artifact: windows.build.artifact,
-    sha256: windows.build.sha256, toolchain: { bun: '1.4.4', native },
-    evidence: { result: 'not_run', exception: '0.7.0-windows-runtime' } });
-  assert.match(await readFile(join(excepted.dest, 'SHA256SUMS'), 'utf8'), new RegExp(windows.build.sha256 + '  '));
-  signals(allowed.stderr, 'success');
+  for (const exceptedVersion of ['0.7.0', '0.7.1']) {
+    const excepted = await inputs(t, exceptedVersion);
+    const windows = excepted.entries.at(-1)!;
+    await rm(windows.path + '.acceptance.json');
+    const allowed = excepted.run();
+    assert.equal(allowed.status, 0, allowed.stderr);
+    const release = JSON.parse(allowed.stdout);
+    assert.deepEqual([release.version, release.commit], [exceptedVersion, commit]);
+    assert.deepEqual(release.standalone.at(-1), { target: 'windows-x64', artifact: windows.build.artifact,
+      sha256: windows.build.sha256, toolchain: { bun: '1.4.4', native },
+      evidence: { result: 'not_run', exception: exceptedVersion + '-windows-runtime' } });
+    assert.match(await readFile(join(excepted.dest, 'SHA256SUMS'), 'utf8'), new RegExp(windows.build.sha256 + '  '));
+    signals(allowed.stderr, 'success');
+  }
   signals(f.run().stderr, 'denied', 'output_exists');
   await writeFile(f.entries[0].path, 'changed');
   const changed = f.run();
@@ -102,31 +104,32 @@ test('PH-34 incomplete standalone matrix cannot advance', async t => {
   await writeFile(x.path, 'changed'); denied('digest_mismatch');
   assert.deepEqual(await readdir(f.root), before);
 
-  const excepted = await inputs(t, '0.7.0');
-  const [mac, linux, win] = excepted.entries;
-  await rm(win.path + '.acceptance.json');
-  const snapshot = await readdir(excepted.root);
-  const deny070 = async (reason: string) => {
-    const run = excepted.run();
-    assert.equal(run.status, 1, run.stderr);
-    assert.equal(run.stdout, '');
-    signals(run.stderr, 'denied', reason);
-    assert.deepEqual(await readdir(excepted.root), snapshot);
-  };
-  for (const entry of [mac, linux]) {
-    await rm(entry.path + '.acceptance.json');
-    await deny070('invalid_receipt');
-    await excepted.json(entry.path + '.acceptance.json', entry.evidence);
+  for (const exceptedVersion of ['0.7.0', '0.7.1']) {
+    const excepted = await inputs(t, exceptedVersion);
+    const [mac, linux, win] = excepted.entries;
+    await rm(win.path + '.acceptance.json');
+    const snapshot = await readdir(excepted.root);
+    const denyExcepted = async (reason: string) => {
+      const run = excepted.run();
+      assert.equal(run.status, 1, run.stderr);
+      assert.equal(run.stdout, '');
+      signals(run.stderr, 'denied', reason);
+      assert.deepEqual(await readdir(excepted.root), snapshot);
+    };
+    for (const entry of [mac, linux]) {
+      await rm(entry.path + '.acceptance.json');
+      await denyExcepted('invalid_receipt');
+      await excepted.json(entry.path + '.acceptance.json', entry.evidence);
+    }
+    await excepted.json(win.path + '.json', { ...win.build, commit: 'c'.repeat(40) });
+    await denyExcepted('candidate_mismatch');
+    await excepted.json(win.path + '.json', win.build);
+    await rm(win.path);
+    await denyExcepted('artifact_missing');
+    await writeFile(win.path, 'different Windows ZIP');
+    await denyExcepted('digest_mismatch');
   }
-  await excepted.json(win.path + '.json', { ...win.build, commit: 'c'.repeat(40) });
-  await deny070('candidate_mismatch');
-  await excepted.json(win.path + '.json', win.build);
-  await rm(win.path);
-  await deny070('artifact_missing');
-  await writeFile(win.path, 'different Windows ZIP');
-  await deny070('digest_mismatch');
-
-  const next = await inputs(t, '0.7.1');
+  const next = await inputs(t, '0.7.2');
   await rm(next.entries.at(-1)!.path + '.acceptance.json');
   const deniedNext = next.run();
   assert.equal(deniedNext.status, 1, deniedNext.stderr);

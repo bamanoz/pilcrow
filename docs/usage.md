@@ -109,6 +109,10 @@ The model can rewrite the dialogue, including reordering messages, replacing one
 
 The next ordinary request automatically tries a valid edit from a successful call, preserving the current tool batch. Invalid edits are not adopted. If multiple successful calls edit the transcript in one tool batch, none of those edits is accepted. Recognized provider history rejection restores the previous prefix and retries once without executing tools again. In either case, Pilcrow adds a one-time notice beside the context meter in the next model request; the notice is not saved to the session. The context meter and native Pi compaction use the working transcript.
 
+If the editing tool result contains `[missing_tool_result]`, the draft omitted a result for a retained tool call. Keep the call and its result together, or remove both. The edit was rejected and the context was not changed.
+
+When keeping a recent suffix during manual compaction, choose its start at a complete tool-batch boundary, not by a fixed message count. Keep the assistant message with its tool calls and all their results together and in order, or summarize and remove the entire batch. If the editing tool result contains `[orphan_tool_result]`, the draft retained a result whose call is absent. Restore the complete tool batch or remove it in full. The edit was rejected and the context was not changed. See the [compaction incident](incidents/transcript-compaction-orphan-result.md).
+
 Once an edit is accepted, the interactive chat shows `Context edited.` without changing the messages already on screen. Reopen or navigate the session to see the revised conversation. The notice is not saved or sent to the model.
 
 After an abrupt exit, the next working launch removes marked Pilcrow drafts and staging files when it can confirm their owner is gone on the same boot. It leaves files from older versions that used different recovery names untouched. On macOS and Linux, live or reused PIDs and unmarked, linked, or ambiguous files are left untouched. If ownership cannot be checked (including on other platforms), automatic recovery skips those files.

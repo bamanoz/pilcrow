@@ -23,3 +23,9 @@ Publication checkpoint (one-time operator exception): `0.5.0` was published and 
 - [x] Apply the approved [0.7.0 Docker policy](../standalone-binary-delivery/release-0.7.0.md#docker-hub) to the local gate. Keep the smoke runner native-only and exercise the PH-35 receipt and denial cases and the nonmatching engine denial without registry writes.
 - [ ] Verify both exact OCI candidates and retain actual Linux arm64 acceptance and Linux amd64 `not_run` separately.
 - [ ] For separately authorized publication, attest the exact public index and both children, both clean anonymous pulls and the downloaded native arm64 run. Do not runtime-test amd64 for this release.
+
+## 0.7.1 release qualification amendment
+
+- [x] After approval, implement and verify the exact 0.7.1 policy, smoke allowlist and PH-35 new exact binding and denial controls in [the plan](../standalone-binary-delivery/release-0.7.1.md).
+- [ ] Confirm destination identity, authorization, tag protection and clean anonymous pull routes; verify exact npm identity and both OCI candidates, retaining native arm64 acceptance and amd64 `not_run`.
+- [ ] Publish the authorized version tag, independently verify both anonymous downloads and downloaded native arm64 runtime, and retain the exact receipt.

@@ -13,3 +13,7 @@
 
 - [x] Update the maintainer checklist to require the matching `0.7.0` versioned verification receipt before alias promotion.
 - [ ] Rehearse the full alias preflight without a registry write. Only after separate authorization and a matching versioned receipt, copy the verified index to `latest` and verify anonymous equality with the version and digest references.
+
+## 0.7.1 release qualification amendment
+
+- [ ] After a verified `0.7.1` versioned receipt and authorization/destination checks, promote its unchanged index and verify anonymous equality by alias, version and digest. Retain the amd64 `not_run` limitation and sanitized receipt; do not close any earlier open obligation.
