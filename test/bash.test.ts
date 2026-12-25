@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evalCell, fixture, text, toolCall, type FixtureRun } from './fixture-provider.js';
+import { fixture, text, toolCall, type FixtureRun } from './fixture-provider.js';
 
 const bash = (id: string, command: string, timeout?: number) => toolCall(id, 'bash', { command, timeout });
 
@@ -13,12 +13,12 @@ function bashOutcome(run: FixtureRun, id: string, isError = false): string {
   return output;
 }
 
-test('PH-17 retains shell changes to inherited environment across Bash and sh()', async (t) => {
+test('PH-17 retains shell changes to inherited environment across Bash calls', async (t) => {
   const f = await fixture(t, { env: { PILCROW_TEST_INHERITED: 'initial' } });
   const nestedCommand = 'printf "%s | %s | %s" "$PILCROW_TEST_INHERITED" "${PATH%%:*}" "$PI_MODEL"; unset PILCROW_TEST_INHERITED';
   f.script(
     bash('call_set', 'printf "%s" "$PILCROW_TEST_INHERITED"; export PILCROW_TEST_INHERITED=changed; export PATH="/pilcrow-probe:$PATH"'),
-    evalCell('call_nested', `print(await sh(${JSON.stringify(nestedCommand)}));`),
+    bash('call_check_changed', nestedCommand),
     bash('call_check', 'printf "%s" "${PILCROW_TEST_INHERITED-unset}"'),
     text('DONE'),
   );
@@ -26,7 +26,7 @@ test('PH-17 retains shell changes to inherited environment across Bash and sh()'
   assert.equal(run.code, 0, run.stderr);
   assert.equal(run.signal, null);
   assert.equal(bashOutcome(run, 'call_set'), 'initial');
-  assert.equal(bashOutcome(run, 'call_nested').trim(), 'changed | /pilcrow-probe | probe');
+  assert.equal(bashOutcome(run, 'call_check_changed').trim(), 'changed | /pilcrow-probe | probe');
   assert.equal(bashOutcome(run, 'call_check'), 'unset');
 });
 

@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { FileEntry } from '@earendil-works/pi-coding-agent';
-import { evalCell, fixture, text, toolCall, type FixtureRun, type WireMessage, type WireRequest } from './fixture-provider.js';
+import { bashEdit, fixture, text, toolCall, type FixtureRun, type WireMessage, type WireRequest } from './fixture-provider.js';
 
 type Content = string | readonly { type: string; text?: string }[] | null | undefined;
 type RunEvent = FixtureRun['events'][number];
@@ -79,7 +79,7 @@ function assertToolPairs(requests: WireRequest[]): void {
 
 function writeEdit(code: string): string {
   return `const fs = await import('node:fs/promises');
-    const path = await context_path(), draft = JSON.parse(await fs.readFile(path, 'utf8'));
+    const path = p, draft = JSON.parse(await fs.readFile(path, 'utf8'));
     ${code}
     await fs.writeFile(path, JSON.stringify(draft));`;
 }
@@ -97,8 +97,8 @@ test('PH-06 replaces only the selected Bash result, including after reopening', 
   const f = await fixture(t);
   f.script(
     bash('call_old', original),
-    evalCell('call_unrelated', 'print("UNCHANGED_EVAL_OUTPUT")'),
-    evalCell('call_replace', replaceFromFile('call_old', replacement)),
+    bash('call_unrelated', 'UNCHANGED_BASH_OUTPUT'),
+    bashEdit('call_replace', replaceFromFile('call_old', replacement)),
     text('EDIT_FINISHED'),
   );
   const run = await f.run('Read the output and replace only the first result.');
@@ -108,7 +108,7 @@ test('PH-06 replaces only the selected Bash result, including after reopening', 
   const immediate = f.requests[3];
   assert.equal(contentText(toolOutcome(run, 'call_old', false).content), original);
   assert.match(toolResult(before, 'call_old').content, /ORIGINAL_BASH_OUTPUT/);
-  assert.match(toolResult(before, 'call_unrelated').content, /UNCHANGED_EVAL_OUTPUT/);
+  assert.match(toolResult(before, 'call_unrelated').content, /UNCHANGED_BASH_OUTPUT/);
   assert.equal(toolResult(immediate, 'call_old').content, replacement);
   const expectedPrefix = conversation(before).map((message) => message.role === 'tool' && message.tool_call_id === 'call_old'
     ? { ...message, content: replacement }
@@ -122,18 +122,18 @@ test('PH-06 replaces only the selected Bash result, including after reopening', 
   assert.deepEqual(rawOld.message.content, toolOutcome(run, 'call_old', false).content);
   assert.deepEqual(rawUnrelated.message.content, toolOutcome(run, 'call_unrelated', false).content);
 
-  f.script(evalCell('call_replace_eval', replaceFromFile('call_unrelated', 'EVAL_REPLACEMENT')), text('REOPEN_FINISHED'));
+  f.script(bashEdit('call_replace_second', replaceFromFile('call_unrelated', 'SECOND_REPLACEMENT')), text('REOPEN_FINISHED'));
   assertFinal(await f.run('Continue the same session.'), 'REOPEN_FINISHED');
   assert.equal(f.requests.length, 6);
   const reopened = f.requests[4];
   assert.equal(toolResult(reopened, 'call_old').content, replacement);
   assertUnchangedPrefix(reopened, conversation(immediate));
-  assert.equal(toolResult(f.requests[5], 'call_unrelated').content, 'EVAL_REPLACEMENT');
+  assert.equal(toolResult(f.requests[5], 'call_unrelated').content, 'SECOND_REPLACEMENT');
   assertToolPairs(f.requests);
   assert.deepEqual((await f.entries()).slice(0, firstEntries.length), firstEntries, 'reopen preserves raw history');
 });
 
-test('PH-08 rejects invalid edits and rolls back a failed parent without touching sibling history', async (t) => {
+test('PH-08 rejects invalid edits and rolls back a timed-out draft without touching sibling history', async (t) => {
   const f = await fixture(t);
   const navigation = join(f.root, 'navigate.mjs');
   await writeFile(navigation, `export default (pi) => {
@@ -165,10 +165,10 @@ test('PH-08 rejects invalid edits and rolls back a failed parent without touchin
     ['call_protected_role', writeEdit("draft.messages[0].role = 'system';")],
     ['call_stale_revision', writeEdit("draft.revision = 'stale';")],
     ['call_broken_pair', writeEdit("draft.messages = draft.messages.filter(item => item.toolCallId !== 'call_old');")],
-    ['call_failed_parent', replaceFromFile('call_old', 'DISCARDED_AFTER_PARENT_FAILURE') + "\nthrow new Error('FIXTURE_SCRIPT_FAILURE');", true],
+    ['call_failed_parent', replaceFromFile('call_old', 'DISCARDED_AFTER_PARENT_FAILURE') + "\nawait new Promise(resolve => setTimeout(resolve, 30000));", true],
   ];
   const firstAttempt = f.requests.length;
-  f.script(...cases.map(([id, code]) => evalCell(id, code)), text('REJECTIONS_FINISHED'));
+  f.script(...cases.map(([id, code, timedOut]) => bashEdit(id, code, timedOut ? 1 : undefined)), text('REJECTIONS_FINISHED'));
   const rejected = await f.run([`/fixture-branch ${sharedLeaf.id}`, 'Try invalid edits.'], ['-e', navigation]);
   assertFinal(rejected, 'REJECTIONS_FINISHED');
   assert.equal(f.requests.length, firstAttempt + cases.length + 1);
@@ -185,7 +185,7 @@ test('PH-08 rejects invalid edits and rolls back a failed parent without touchin
     else if (!failed) assert.match(contentText(outcome.content), /Invalid, stale, or oversized transcript edit/);
     assertUnchangedPrefix(following, baseline);
   }
-  assert.match(contentText(toolOutcome(rejected, 'call_failed_parent', true).content), /FIXTURE_SCRIPT_FAILURE/);
+  assert.match(contentText(toolOutcome(rejected, 'call_failed_parent', true).content), /timed out/);
 
   const rejectedEntries = await f.entries();
   assert.deepEqual(rejectedEntries.slice(0, siblingEntries.length), siblingEntries, 'raw shared and sibling entries are unchanged');
@@ -193,7 +193,7 @@ test('PH-08 rejects invalid edits and rolls back a failed parent without touchin
   for (const [id] of cases) assert.equal(rawToolResult(rejectedEntries, id).message.isError, true);
 
   // A real committed edit on this branch must still be invisible when revisiting its sibling.
-  f.script(evalCell('call_valid', replaceFromFile('call_old', replacement)), text('EDITED_ACTIVE_BRANCH'));
+  f.script(bashEdit('call_valid', replaceFromFile('call_old', replacement)), text('EDITED_ACTIVE_BRANCH'));
   assertFinal(await f.run('Edit the common result on this branch only.'), 'EDITED_ACTIVE_BRANCH');
   const editedRequest = f.requests.at(-1);
   assert.ok(editedRequest);

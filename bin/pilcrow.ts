@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { createDiagnostics } from '../src/diagnostics.js';
 import { packageVersion } from '../src/startup/version.js';
-import { compiledVersion, supervisorMarker, workerMarker } from '../src/startup/runtime-launch.js';
+import { compiledVersion, supervisorMarker } from '../src/startup/runtime-launch.js';
 import { dirname, join } from 'node:path';
 
 if (!process.versions.bun) { console.error('pc: Bun is required (>=1.4.4).'); process.exit(1); }
@@ -15,20 +15,13 @@ if (compiledVersion !== undefined) {
   const root = dirname(process.execPath);
   process.env.PI_PACKAGE_DIR = join(root, 'pi-assets');
   process.env.PI_NATIVES_DIR = join(root, 'omp-assets');
-  if (args[0] === workerMarker) {
-    if (!process.connected || args.length !== 2 || !['eval', 'python'].includes(args[1]!)) {
-      console.error('pc: Invalid internal worker invocation.');
-      process.exit(1);
-    }
-    await (await import('../src/codemode/worker.js')).runWorker(args[1]);
-  }
   if (args.at(-2) === supervisorMarker && (!process.connected || process.platform !== 'win32' ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(args.at(-1) ?? ''))) {
     console.error('pc: Invalid internal supervisor invocation.');
     process.exit(1);
   }
 }
-if (!(compiledVersion !== undefined && args[0] === workerMarker)) await runCli();
+await runCli();
 
 async function runCli() {
   const attached = process.platform === 'win32' && process.connected
@@ -51,7 +44,9 @@ async function runCli() {
       process.exitCode = 1;
     }
   } else {
-    const status = commandArgs[0] === 'mcp' && (commandArgs[1] === 'tools' || commandArgs[1] === 'call')
+    const status = commandArgs[0] === 'tool'
+      ? await (await import('../src/bash/mcp.js')).bashToolCommand(commandArgs)
+      : commandArgs[0] === 'mcp' && (commandArgs[1] === 'tools' || commandArgs[1] === 'call')
       ? await (await import('../src/bash/mcp.js')).bashMcpCommand(commandArgs)
       : undefined;
     if (status === undefined) await runPi();
@@ -88,16 +83,22 @@ async function runCli() {
 
     let mainHelp = false;
     let working = false;
+    let exclusions: string[] = [];
     if (command === undefined || !subcommands.has(command)) {
       const separator = args.indexOf('--');
       const parsed = parseArgs(commandArgs);
+      try {
+        exclusions = (await import('../src/startup/tool-exclusions.js')).readToolExclusions(args);
+      } catch (error) {
+        fail(error instanceof Error ? error.message : String(error));
+      }
       mainHelp = parsed.help === true;
       working = !parsed.help && !parsed.version && parsed.listModels === undefined && !parsed.export;
-      if (parsed.noTools || parsed.noBuiltinTools || parsed.noExtensions ||
+      if (parsed.noBuiltinTools || parsed.noExtensions ||
           parsed.systemPrompt !== undefined || parsed.appendSystemPrompt?.length || parsed.promptTemplates?.length) {
         fail('Tool, prompt, and resource overrides are not supported by the Pilcrow profile.');
       }
-      if (parsed.extensions?.includes('builtin:codemode')) fail('Pilcrow supplies its own codemode replacement; builtin:codemode is not supported.');
+      if (parsed.extensions?.includes('builtin:codemode')) fail('The selected built-in extension is not available in Pilcrow.');
       if (working) {
         const [major, minor, patch] = process.versions.bun!.split('.').map(Number);
         if (major < 1 || (major === 1 && (minor < 4 || (minor === 4 && patch < 4)))) fail('Bun >=1.4.4 is required.');
@@ -119,11 +120,11 @@ async function runCli() {
 
     const { installProfileSettings } = await import('../src/startup/profile-settings.js');
     installProfileSettings(SettingsManager);
-    const restoreCommandHints = installCliCommandHints({ help: mainHelp });
+    const restoreCommandHints = installCliCommandHints({ help: mainHelp, exclusions });
     const restoreMcpHelp = command === 'mcp' ? (await import('../src/bash/mcp.js')).installMcpHelp() : () => {};
     try {
       if (working) {
-        const result = await (await import('../src/startup/run.js')).runWorkingSession(args, attached);
+        const result = await (await import('../src/startup/run.js')).runWorkingSession(args, exclusions, attached);
         if (result !== undefined) process.exitCode = result;
       } else await main(args, { extensionFactories: [{ name: 'pilcrow', factory: profileExtension, hidden: true }] });
     } catch (error) {

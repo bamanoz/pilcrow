@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 import test, { type TestContext } from 'node:test';
-import { bunRpcEnvironment, evalCell, fixture, readJsonl, text, toolCall, type FixtureRun, type WireRequest } from './fixture-provider.js';
+import { bunRpcEnvironment, fixture, readJsonl, text, toolCall, type FixtureRun, type WireRequest } from './fixture-provider.js';
 
 const service = 'fixture-local';
 const native = 'mcp__fixture_local__echo';
@@ -99,54 +99,66 @@ test('PH-23 MCP help lists the session-only Bash commands', async t => {
 });
 
 test('PH-23 Bash discovers and calls MCP on the live Pi connection', async t => {
-  for (const withCodemode of [true, false]) {
-    const f = await setup(t);
-    f.script(
-      bash('list', 'pc mcp tools ' + service),
-      bash('schema', 'pc mcp tools ' + service + ' echo'),
-      bash('direct', call('direct')),
-      ...(withCodemode ? [
-        evalCell('codemode_mcp', 'print(JSON.stringify((await tool.' + native + '({value:"codemode"})).structuredContent));'),
-        evalCell('nested', 'print(await sh(' + JSON.stringify(call('nested')) + '));'),
-      ] : []),
-      bash('failure', call('server-error', service, 'failure')),
-      text('SESSION_DONE'),
-    );
-    const run = await f.run('Check permitted access.', withCodemode ? [] : ['--exclude-tools', 'codemode']);
-    checkRun(run);
-    const list = JSON.parse(output(run, 'list').output);
-    assert.deepEqual(list.map(({ name }: { name: string }) => name).sort(), ['echo', 'failure']);
-    assert.ok(list.every((entry: object) => !('inputSchema' in entry)));
-    const schema = JSON.parse(output(run, 'schema').output);
-    assert.equal(schema.name, 'echo');
-    assert.deepEqual(schema.inputSchema.required, ['value']);
-    const direct = JSON.parse(output(run, 'direct').output);
-    assert.deepEqual(direct.structuredContent, { instance: direct.structuredContent.instance, value: 'direct' });
-    assert.equal(direct.content[0].text, 'FIXTURE_RESULT_MARKER');
-    assert.ok(run.events.some(event => event.type === 'tool_execution_start' && event.toolName === native && event.parentToolCallId === 'direct'));
-    if (withCodemode) {
-      assert.deepEqual(JSON.parse(output(run, 'codemode_mcp').output), { instance: direct.structuredContent.instance, value: 'codemode' });
-      assert.deepEqual(JSON.parse(output(run, 'nested').output).structuredContent, { instance: direct.structuredContent.instance, value: 'nested' });
-    }
-    const failed = output(run, 'failure');
-    assert.equal(failed.isError, true);
-    assert.match(failed.output, /"isError":true/);
-    assert.match(failed.output, /"value":"server-error"/);
-    const receipts = await f.receipts();
-    assert.equal(receipts.filter(entry => entry.event === 'start').length, 1);
-    assert.ok(receipts.every(entry => entry.instance === direct.structuredContent.instance));
-    assert.deepEqual(receipts.filter(entry => entry.event === 'call').map(entry => entry.value), withCodemode
-      ? ['direct', 'codemode', 'nested', 'server-error'] : ['direct', 'server-error']);
-    for (const request of f.requests) assert.deepEqual(request.tools?.map(tool => tool.function.name), withCodemode ? ['bash', 'codemode'] : ['bash']);
-    const metadata = f.requests[1].messages.filter(message => message.role !== 'tool');
-    const hints = metadata.filter(message => JSON.stringify(message.content).includes(hint));
-    assert.equal(hints.length, 1);
-    assert.match(JSON.stringify(hints), /pc mcp tools <server>/);
-    assert.match(JSON.stringify(hints), /fixture-local/);
-    assert.doesNotMatch(JSON.stringify(metadata), /FIXTURE_SCHEMA_MARKER|PILCROW_BASH_MCP_|Fixture echo/);
-    assert.ok(JSON.stringify(hints).length < 1000);
-    assert.doesNotMatch(JSON.stringify(await f.entries()), /MCP from Bash:/);
-  }
+  const f = await setup(t);
+  f.script(
+    bash('list', 'pc mcp tools ' + service),
+    bash('schema', 'pc mcp tools ' + service + ' echo'),
+    bash('direct', call('direct')),
+    bash('failure', call('server-error', service, 'failure')),
+    text('SESSION_DONE'),
+  );
+  const run = await f.run('Check permitted access.');
+  checkRun(run);
+  const list = JSON.parse(output(run, 'list').output);
+  assert.deepEqual(list.map(({ name }: { name: string }) => name).sort(), ['echo', 'failure']);
+  assert.ok(list.every((entry: object) => !('inputSchema' in entry)));
+  const schema = JSON.parse(output(run, 'schema').output);
+  assert.equal(schema.name, 'echo');
+  assert.deepEqual(schema.inputSchema.required, ['value']);
+  const direct = JSON.parse(output(run, 'direct').output);
+  assert.deepEqual(direct.structuredContent, { instance: direct.structuredContent.instance, value: 'direct' });
+  assert.equal(direct.content[0].text, 'FIXTURE_RESULT_MARKER');
+  assert.ok(run.events.some(event => event.type === 'tool_execution_start' && event.toolName === native && event.parentToolCallId === 'direct'));
+  const failed = output(run, 'failure');
+  assert.equal(failed.isError, true);
+  assert.match(failed.output, /"isError":true/);
+  assert.match(failed.output, /"value":"server-error"/);
+  const receipts = await f.receipts();
+  assert.equal(receipts.filter(entry => entry.event === 'start').length, 1);
+  assert.ok(receipts.every(entry => entry.instance === direct.structuredContent.instance));
+  assert.deepEqual(receipts.filter(entry => entry.event === 'call').map(entry => entry.value), ['direct', 'server-error']);
+  for (const request of f.requests) assert.deepEqual(request.tools?.map(tool => tool.function.name), ['bash']);
+  const metadata = f.requests[1].messages.filter(message => message.role !== 'tool');
+  const hints = metadata.filter(message => JSON.stringify(message.content).includes(hint));
+  assert.equal(hints.length, 1);
+  assert.match(JSON.stringify(hints), /pc mcp tools <server>/);
+  assert.match(JSON.stringify(hints), /fixture-local/);
+  assert.doesNotMatch(JSON.stringify(metadata), /FIXTURE_SCHEMA_MARKER|PILCROW_BASH_MCP_|Fixture echo/);
+  assert.ok(JSON.stringify(hints).length < 1000);
+  assert.doesNotMatch(JSON.stringify(await f.entries()), /MCP from Bash:/);
+});
+
+test('PH-47 MCP exclusions remove access without disabling the server', async t => {
+  const f = await setup(t);
+  f.script(bash('list', 'pc mcp tools ' + service), bash('schema', 'pc mcp tools ' + service + ' echo'),
+    bash('no_echo', call('never')), bash('keep', call('still-connected', service, 'failure')), text('SESSION_DONE'));
+  const run = await f.run('Check selective exclusion.', ['--exclude-tools', native, '-xt', 'mcp__other__*']);
+  checkRun(run);
+  assert.deepEqual(JSON.parse(output(run, 'list').output).map((entry: {name: string}) => entry.name), ['failure']);
+  assert.equal(output(run, 'schema').isError, true);
+  assert.equal(output(run, 'no_echo').isError, true);
+  assert.match(output(run, 'keep').output, /still-connected/);
+  assert.deepEqual((await f.receipts()).map(({ event, name }) => [event, name]), [['start', undefined], ['call', 'failure']]);
+  assert.ok(f.requests.every(r => r.tools?.map(tool => tool.function.name).join(',') === 'bash'));
+
+  const all = await setup(t);
+  all.script(bash('unlisted', 'pc mcp tools ' + service), bash('no_call', call('never')), text('SESSION_DONE'));
+  const denied = await all.run('Check full server tool exclusion.', ['-xt', 'mcp__fixture_local__*', '--exclude-tools', 'unrelated']);
+  checkRun(denied);
+  noHint(all.requests);
+  assert.equal(output(denied, 'unlisted').isError, true);
+  assert.equal(output(denied, 'no_call').isError, true);
+  assert.deepEqual((await all.receipts()).map(({ event }) => event), ['start']);
 });
 
 test('PH-23 Bash MCP denies unavailable calls without dispatch', async t => {
@@ -162,7 +174,7 @@ test('PH-23 Bash MCP denies unavailable calls without dispatch', async t => {
       await mkdir(join(f.cwd, '.pi'));
       await rename(join(f.agentDir, 'mcp.json'), join(f.cwd, '.pi', 'mcp.json'));
     }
-    f.script(bashActive ? bash('denied', call('never')) : evalCell('denied', 'try { await sh(' + JSON.stringify(call('never')) + '); } catch (e) { print(e.message); }'), text('SESSION_DONE'));
+    f.script(bash('denied', call('never')), text('SESSION_DONE'));
     const run = await f.run('Check unavailable route.', args);
     checkRun(run);
     const denied = output(run, 'denied');
@@ -302,7 +314,7 @@ test('PH-27 Bash MCP and transcript rewrite finish once under Bun', async t => {
 test('PH-38 no-mcp keeps built-in servers stopped across session replacement', async t => {
   const control = await setup(t, { exposure: 'direct' });
   control.script(request => {
-    assert.ok(request.tools?.some(tool => tool.function.name === native));
+    assert.deepEqual(request.tools?.map(tool => tool.function.name), ['bash']);
     return text('SESSION_DONE');
   });
   checkRun(await control.run('Check native MCP.'));
@@ -317,7 +329,7 @@ test('PH-38 no-mcp keeps built-in servers stopped across session replacement', a
   for (let index = 0; index < 2; index++) {
     assert.ok(!(await rpc.getCommands()).some(command => command.name === 'mcp'));
     f.script(request => {
-      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['bash', 'codemode']);
+      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['bash']);
       return text('SESSION_DONE');
     });
     const idle = rpc.waitForIdle(5000);
@@ -330,22 +342,19 @@ test('PH-38 no-mcp keeps built-in servers stopped across session replacement', a
   assert.deepEqual(await f.receipts(), []);
 });
 
-test('PH-38 no-mcp leaves neither nested built-in MCP route', async t => {
+test('PH-38 no-mcp disables the Bash MCP bridge', async t => {
   for (const disabled of [false, true]) {
     const f = await setup(t);
-    f.script(bash('shell-mcp', call('from-bash')), evalCell('code-mcp', `print((await api()).includes('${native}')); print((await tool.${native}({value:'from-code'})).structuredContent.value);`), text('SESSION_DONE'));
-    const run = await f.run('Use both nested routes.', disabled ? ['--no-mcp'] : []);
+    f.script(bash('shell-mcp', call('from-bash')), text('SESSION_DONE'));
+    const run = await f.run('Use Bash MCP.', disabled ? ['--no-mcp'] : []);
     checkRun(run);
     if (disabled) {
       noHint(f.requests);
       assert.doesNotMatch(output(run, 'shell-mcp').output, /FIXTURE_RESULT_MARKER|from-bash/);
-      assert.match(output(run, 'code-mcp').output, /false/);
-      assert.doesNotMatch(output(run, 'code-mcp').output, /from-code/);
       assert.deepEqual(await f.receipts(), []);
     } else {
       assert.match(output(run, 'shell-mcp').output, /FIXTURE_RESULT_MARKER/);
-      assert.match(output(run, 'code-mcp').output, /true\s+from-code/);
-      assert.deepEqual((await f.receipts()).filter(entry => entry.event === 'call').map(entry => entry.value), ['from-bash', 'from-code']);
+      assert.deepEqual((await f.receipts()).filter(entry => entry.event === 'call').map(entry => entry.value), ['from-bash']);
     }
   }
 });

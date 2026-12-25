@@ -1,3 +1,4 @@
+import { restrictModelTools } from './model-tools.js';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
@@ -59,6 +60,8 @@ export function sessionRuntimeFactory({ cwd, agentDir, parsed, mode, global, ui,
     const file = target.sessionManager.getSessionFile();
     if (file) reapAbandonedTranscripts(dirname(file), 'stage', cleanupDiagnostics);
     const tx = new TranscriptCoordinator(new TranscriptSession(target.sessionManager), createDiagnostics(), mode === 'tui');
+    let stockBash = true;
+    let session: Awaited<ReturnType<typeof createAgentSessionFromServices>>['session'] | undefined;
     const services = await createAgentSessionServices({
       cwd: target.cwd, agentDir, ...secured,
       modelRuntimeSignal: AbortSignal.timeout(15_000),
@@ -74,11 +77,25 @@ export function sessionRuntimeFactory({ cwd, agentDir, parsed, mode, global, ui,
         noContextFiles: parsed.noContextFiles,
         noPromptTemplates: true,
         packageCommandOutput: 'capture',
+        extensionsOverride: result => {
+          const profile = result.extensions.find(extension => extension.path === '<inline:pilcrow>');
+          const replacement = result.extensions.find(extension => extension !== profile && extension.tools.has('bash'));
+          stockBash = !replacement;
+          if (profile && replacement) {
+            profile.tools.delete('bash');
+            // Registering a replacement must not itself turn Bash back on.
+            const tool = replacement.tools.get('bash')!;
+            tool.definition = { ...tool.definition, defaultActive: false };
+            return { ...result, errors: result.errors.filter(error => error.path !== profile.path ||
+              error.error !== `Tool "bash" conflicts with ${replacement.path}`) };
+          }
+          return result;
+        },
         extensionFactories: [
           { name: 'tool-search', builtin: true, factory: createToolSearchExtension(), replaceable: true },
           { name: 'mcp', builtin: true, factory: createMcpExtension(), replaceable: true },
           { name: 'pilcrow', hidden: true, factory: pi => profileExtension(pi, {
-            transcript: tx, interactive: mode === 'tui', supervisor, restart, diagnostics: interactiveDiagnostics,
+            transcript: tx, usesStockBash: () => stockBash, callableTools: () => session?.getCallableToolNames() ?? [], interactive: mode === 'tui', supervisor, restart, diagnostics: interactiveDiagnostics,
           }) },
         ],
       },
@@ -115,10 +132,12 @@ export function sessionRuntimeFactory({ cwd, agentDir, parsed, mode, global, ui,
     }
     const created = await createAgentSessionFromServices({ services, sessionManager: tx.session.manager, sessionStartEvent: target.sessionStartEvent,
       model, thinkingLevel: parsed.thinking ?? resolved?.thinkingLevel ?? preferred?.thinkingLevel,
-      scopedModels: scope.scopedModels, tools: parsed.tools, excludeTools: parsed.excludeTools });
+      scopedModels: scope.scopedModels, tools: parsed.tools, excludeTools: parsed.excludeTools, noTools: parsed.noTools ? 'all' : undefined });
     if (created.session.model && (parsed.thinking || resolved?.thinkingLevel)) created.session.setThinkingLevel(created.session.thinkingLevel);
     if (created.modelFallbackMessage && created.session.model) diagnostics.push({ type: 'warning', message: created.modelFallbackMessage });
-    tx.attach(created.session);
+    restrictModelTools(created.session, createDiagnostics(), parsed.noTools === true);
+    session = created.session;
+    tx.attach(session);
     return { ...created, services, diagnostics };
   };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -11,7 +11,7 @@ const script = fileURLToPath(new URL('../../scripts/standalone-matrix.mjs', impo
 const version = '1.2.3', commit = 'a'.repeat(40), lockSha256 = 'b'.repeat(64), native = '19.5.1';
 const checksum = (value: string) => createHash('sha256').update(value).digest('hex');
 async function inputs(t: TestContext, version = '1.2.3') {
-  const root = await mkdtemp(join(process.env.PILCROW_TEST_TMPDIR ?? tmpdir(), 'pilcrow-matrix-'));
+  const root = await realpath(await mkdtemp(join(process.env.PILCROW_TEST_TMPDIR ?? tmpdir(), 'pilcrow-matrix-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = join(root, 'archives');
   await mkdir(store);
@@ -27,7 +27,7 @@ async function inputs(t: TestContext, version = '1.2.3') {
     const build = { name: npm.name, target, version, commit, lockSha256, artifact, sha256, native, bun: '1.4.4', mode: 'candidate', acceptance: 'not_run' };
     const evidence = { target, version, commit, artifact, sha256, result: 'passed',
       host: { platform, arch, release: 'fixture', ...(platform === 'linux' && { glibc: '2.41' }) },
-      checks: { 'standalone-cli': 'passed', 'standalone-python': 'passed', ...(platform === 'win32' && { 'standalone-windows-restart': 'passed' }) }, private: 'PRIVATE_FIXTURE' };
+      checks: { 'standalone-cli': 'passed', ...(['0.6.0', '0.7.0', '0.7.1'].includes(version) && { 'standalone-python': 'passed' }), ...(platform === 'win32' && { 'standalone-windows-restart': 'passed' }) }, private: 'PRIVATE_FIXTURE' };
     await Promise.all([writeFile(path, target), json(path + '.json', build), json(path + '.acceptance.json', evidence)]);
     entries.push({ build, evidence, path });
   }
@@ -94,7 +94,7 @@ test('PH-34 incomplete standalone matrix cannot advance', async t => {
   const before = await readdir(f.root);
   await rm(path); denied('invalid_receipt');
   for (const [patch, reason] of [[{ result: 'failed' }, 'target_not_verified'], [{ result: 'skipped' }, 'target_not_verified'],
-    [{ checks: { ...x.evidence.checks, 'standalone-python': 'skipped' } }, 'target_not_verified'],
+    [{ checks: { ...x.evidence.checks, 'standalone-cli': 'skipped' } }, 'target_not_verified'],
     [{ target: 'linux-arm64-gnu' }, 'target_not_verified'], [{ commit: 'c'.repeat(40) }, 'evidence_mismatch'],
     [{ version: '1.2.4' }, 'evidence_mismatch'], [{ sha256: 'e'.repeat(64) }, 'evidence_mismatch']] as const) {
     await f.json(path, { ...x.evidence, ...patch }); denied(reason);

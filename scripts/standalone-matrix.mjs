@@ -9,7 +9,7 @@ export const targets = Object.freeze({
   'linux-arm64-gnu': { platform: 'linux', arch: 'arm64', format: 'tar.gz' },
   'windows-x64': { platform: 'win32', arch: 'x64', format: 'zip' },
 });
-export const checks = Object.freeze(['standalone-cli', 'standalone-python']);
+export const checks = Object.freeze(['standalone-cli']);
 const name = '@bamanoz/pilcrow';
 const windowsRuntimeExceptions = new Set(['0.6.0', '0.7.0', '0.7.1']);
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -58,7 +58,8 @@ export async function matrix(npmReceipt, standaloneDir) {
       continue;
     }
     const evidence = await receipt(join(root, artifact + '.acceptance.json'));
-    const required = platform === 'win32' ? [...checks, 'standalone-windows-restart'] : checks;
+    const artifactChecks = windowsRuntimeExceptions.has(npm.version) ? [...checks, 'standalone-python'] : checks;
+    const required = platform === 'win32' ? [...artifactChecks, 'standalone-windows-restart'] : artifactChecks;
     if (evidence?.result !== 'passed' || evidence.target !== target || evidence.host?.platform !== platform || evidence.host?.arch !== arch ||
         !token(evidence.host.release) || (platform === 'linux' && !/^\d+\.\d+(?:\.\d+)?$/.test(evidence.host.glibc ?? '')) ||
         required.some(check => evidence.checks?.[check] !== 'passed')) deny('target_not_verified');

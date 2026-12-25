@@ -25,9 +25,15 @@ export function goldText(theme: Theme, text: string, rgb = goldPalette(theme).ra
   return theme.style(text, { fg: rgbColor(r, g, b) });
 }
 
-export function workingGold(theme: Theme): WorkingIndicatorOptions {
+const workingGlyphs = { unicode: '▪', nerd: '', ascii: '#' } as const;
+
+export function workingGlyph(preset: string | undefined): string {
+  return workingGlyphs[preset === 'nerd' || preset === 'ascii' ? preset : 'unicode'];
+}
+
+export function workingGold(theme: Theme, glyph: string): WorkingIndicatorOptions {
   const { bronze, shine } = goldPalette(theme);
-  if (theme.getColorMode() !== 'truecolor') return { frames: [goldText(theme, '▪▪▪▪▪')] };
+  if (theme.getColorMode() !== 'truecolor') return { frames: [goldText(theme, glyph.repeat(5))] };
   return { intervalMs: 170, frames: Array.from({ length: 9 }, (_, step) =>
-    Array.from({ length: 5 }, (_, i) => goldText(theme, '▪', Math.abs(step - 2 - i) < 1.1 ? shine : bronze)).join('')) };
+    Array.from({ length: 5 }, (_, i) => goldText(theme, glyph, Math.abs(step - 2 - i) < 1.1 ? shine : bronze)).join('')) };
 }

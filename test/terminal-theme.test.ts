@@ -9,7 +9,6 @@ import { hostname } from 'node:os';
 import test, { type TestContext } from 'node:test';
 import { stripVTControlCharacters as plain } from 'node:util';
 import { fixture, text, toolCall } from './fixture-provider.js';
-import type { EvalDetails } from '../src/codemode/display.js';
 
 const hasExpect = process.platform !== 'win32' && spawnSync('expect', ['-v']).status === 0;
 const pty = { skip: !hasExpect && 'requires expect for a PTY' };
@@ -218,15 +217,13 @@ see "LIVE_TURN_DONE"
   style(frames.join('\n'), '▪', '2;135;83;29');
 });
 
-test('PH-31 switches model Bash and Codemode accents without changing results', pty, async t => {
+test('PH-31 switches model Bash accents without changing results', pty, async t => {
   const f = await profile(t);
   const ext = await inspection(f);
-  await writeFile(join(f.cwd, 'control.txt'), 'UNCHANGED_CONTROL');
   for (const phase of ['gold', 'native']) f.script(
     toolCall(phase + 'b', 'bash', { command: "printf 'BASH_%s\\n' EARLY 2 3 4 5 6 LATE" }),
-    toolCall(phase + 'c', 'codemode', { language: 'js', code: 'await sh("printf nested"); print("CELL_"+"PAYLOAD")' }),
-    toolCall(phase + 'r', 'read', { path: 'control.txt' }), answer('TURN_' + phase));
-  const raw = await probe(f, [...clean, '--tools', 'bash,codemode,read', ...ext, ...withPrompt('First')], String.raw`
+    answer('TURN_' + phase));
+  const raw = await probe(f, [...clean, '--tools', 'bash', ...ext, ...withPrompt('First')], String.raw`
 see "TURN_gold"
 send -- "\017"
 see "BASH_EARLY"
@@ -239,20 +236,16 @@ submit "Next"
 see "TURN_native"
 `, {}, { columns: columnsForPrompt(f.cwd) });
   const [gold, , native] = raw.split(/CUT_SWITCH|CUT_NATIVE/).map(plain);
-  assert.ok(gold.includes(promptPrefix + f.cwd + '$'));
-  assert.match(gold, /codemode  \[JS\]/);
+  assert.ok(gold.includes(promptPrefix + f.cwd + '$'), gold.slice(-1700));
   assert.doesNotMatch(gold, /(?:^|[\r\n])\s*bash · succeeded/);
-  assert.match(native, /codemode · JavaScript/);
-  assert.match(native, /bash · succeeded/);
+  assert.match(native, /Took [\d.]+m?s/);
   assert.ok(!native.includes(promptPrefix));
-  assert.doesNotMatch(native, /codemode  \[JS\]/);
   assert.doesNotMatch(gold + native, /▏ (?:read|Read)/);
   for (const output of [gold, native]) {
     assert.match(output, /BASH_LATE/);
-    assert.match(output, /CELL_PAYLOAD/);
   }
   const results = f.requests.at(-1)?.messages.filter(m => m.role === 'tool');
-  for (const key of ['b', 'c', 'r']) {
+  for (const key of ['b']) {
     const result = (phase: string) => results?.find(m => m.tool_call_id === phase + key)?.content;
     assert.ok(result('gold'));
     assert.deepEqual(result('gold'), result('native'));
@@ -389,7 +382,7 @@ test('PH-31 observes theme resolution without leaking user content or emitting h
 
 
 const sessionFlags = (f: Awaited<ReturnType<typeof fixture>>) => [...regular, '--no-approve', '--session-dir', f.sessionDir, '--session', f.session];
-const themeFlags = (name: string) => ['--use-theme', name, '--tools', 'bash,codemode,read'];
+const themeFlags = (name: string) => ['--use-theme', name, '--tools', 'bash'];
 function wire(f: Awaited<ReturnType<typeof fixture>>, id: string) {
   const result = f.requests.flatMap(r => r.messages).find(m => m.role === 'tool' && m.tool_call_id === id);
   return result?.role === 'tool' ? result.content : undefined;
@@ -418,32 +411,6 @@ const colors = {
 } as const;
 const bundled = Object.keys(colors) as (keyof typeof colors)[];
 const fixtureCommand = (id: string, command: string, timeout?: number) => toolCall(id, 'bash', { command, timeout });
-const fixtureCell = (id: string, code: string, args: { language?: 'js' | 'py'; title?: string; timeout?: number } = {}) =>
-  toolCall(id, 'codemode', { language: 'js', code, ...args });
-
-test('PH-32 styles native tool titles without a leading bar', pty, async t => {
-  for (const name of [...bundled, 'dark'] as const) {
-    const f = await profile(t, { quietStartup: true });
-    const path = join(f.root, 'fallback.mjs');
-    await writeFile(path, 'export default pi => pi.registerTool({name:"fallback_fixture",label:"fallback_fixture",description:"Test",parameters:{type:"object",properties:{arg:{type:"string"}}},execute:async()=>({content:[{type:"text",text:Array.from({length:25},(_,i)=>"FALLBACK_"+i).join("\\n")}]})});');
-    await writeFile(join(f.cwd, 'native.txt'), 'NATIVE_READ_RESULT');
-    f.script(toolCall('read', 'read', { path: 'native.txt' }), toolCall('fallback', 'fallback_fixture', { arg: 'ordinary' }), answer());
-    const raw = await probe(f, [...clean, '--use-theme', name, '--tools', 'read,fallback_fixture', '-e', path, ...withPrompt()],
-      tap(ready) + 'puts "EXPAND"\nsend -- "\\017"\nsee "FALLBACK_24"\n');
-    const [compact, expanded] = raw.split('EXPAND');
-    assert.match(plain(compact), /read[^\n]*native\.txt/);
-    assert.match(plain(compact), /fallback_fixture[^\n]*ordinary/);
-    assert.match(plain(expanded), /NATIVE_READ_RESULT/);
-    assert.doesNotMatch(plain(compact), /▏ (?:read|fallback_fixture)|FALLBACK_24/);
-    assert.match(plain(expanded), /FALLBACK_24/);
-    for (const title of ['read', 'fallback_fixture']) {
-      if (name !== 'dark') style(compact, title, colors[name].gold, true);
-      else assert.ok(stylesAt(compact, title).some(s => s.bold && s.fg && s.fg !== colors['pilcrow-dark'].gold));
-    }
-    assert.ok(stylesAt(compact, 'ordinary').some(s => !s.bold));
-    assert.match(wire(f, 'read') ?? '', /NATIVE_READ_RESULT/);
-  }
-});
 
 test('PH-32 renders model Bash on a theme-matched terminal surface', pty, async t => {
   for (const [name, indexed] of [...bundled.map(n => [n, false] as const), ['dark', false] as const, ...bundled.map(n => [n, true] as const)]) {
@@ -623,164 +590,8 @@ test('PH-32 shows a block caret only while Bash arguments stream', pty, async t 
   }
 });
 
-test('PH-32 moves the Codemode caret across wrapped streamed source', pty, async t => {
-  for (const [name, abort] of [['pilcrow-dark', false], ['pilcrow-light', true], ['dark', false]] as const) {
-    const f = await profile(t, { quietStartup: true });
-    const long = 'x'.repeat(65);
-    const args = { language: 'js', code: 'print("FIRST_CELL' + long + 'SECOND_CELL" + "_FINAL_CELL"); await new Promise(r=>setTimeout(r,1400))' };
-    await stagger(t, f, streamParts(args, 'FIRST_CELL', 'SECOND_CELL'));
-    f.script(toolCall('live', 'codemode', args), answer());
-    const bundledTheme = name !== 'dark';
-    const phase = tap('FIRST_CELL') + (bundledTheme ? tap('█') : '') + 'puts "FIRST_FRAME"\n'
-      + tap('SECOND_CELL') + (bundledTheme ? tap('█') : '') + 'puts "SECOND_FRAME"\n';
-    const run = abort ? 'send -- "\\033"\n' + tap('Operation aborted') : tap(ready);
-    const raw = await probe(f, [...sessionFlags(f), ...themeFlags(name), ...withPrompt()], phase + run, {}, { columns: 54 });
-    const [first, second, complete] = raw.split(/FIRST_FRAME|SECOND_FRAME/);
-    assert.doesNotMatch(plain(first), /SECOND_CELL|FINAL_CELL/);
-    assert.doesNotMatch(plain(second), /FINAL_CELL/);
-    if (bundledTheme) {
-      assert.match(plain(first), /1\s+print\("FIRST_CELL█/);
-      assert.ok(painted(second).some(l => /^x*SECOND_CELL█$/.test(l)), plain(second));
-      const c = colors[name];
-      fgBg(second, '█', c.neutral, c.editor);
-    } else noCaret(raw);
-    noCaret(complete);
-    if (!abort) {
-      assert.equal(wire(f, 'live'), 'FIRST_CELL' + long + 'SECOND_CELL_FINAL_CELL\n');
-      const reopened = await probe(f, [...sessionFlags(f), ...themeFlags(name)], tap(ready), {}, { columns: 54 });
-      noCaret(reopened);
-      assert.equal(f.requests.length, 2);
-    } else {
-      assert.equal(f.requests.length, 1);
-      assert.equal((await savedResults(f)).length, 0);
-    }
-  }
-});
-
-
-async function activityFixture(f: Awaited<ReturnType<typeof fixture>>) {
-  const path = join(f.root, 'ph32-activity.mjs');
-  await writeFile(path, `export default pi => {
-    for (const [name, delay, isError] of [['activity_fixture', 0, false], ['failure_fixture', 0, true], ['waiting_fixture', 2600, false]]) {
-      pi.registerTool({name, label: name, description: 'Activity fixture', exposure: 'codemode', parameters: {type: 'object', properties: {}},
-        async execute() {
-          if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-          return {content: [{type: 'text', text: 'NESTED_PRIVATE'}], isError};
-        }});
-    }
-  };`);
-  return ['-e', path];
-}
-
-test('PH-32 renders a read-only Codemode editor pane without separate activity', pty, async t => {
-  const js = ['await tool.activity_fixture({});', 'const value = "' + 'x'.repeat(65) + 'WRAP_TAIL";',
-    'await tool.waiting_fixture({});', ...Array.from({ length: 10 }, (_, i) => '// filler ' + i),
-    '// HIDDEN_SOURCE', 'for (let i=0; i<7; i++) print("CELL_OUT_" + i);'].join('\n');
-  const py = 'for i in range(1):\n    print("PY_" + "OUT")';
-  const fail = 'const value = "' + 'x'.repeat(65) + 'WRAP_TAIL";\nthrow new Error("REAL_" + "CELL_ERROR");';
-  for (const name of [...bundled, 'dark'] as const) {
-    const f = await profile(t, { quietStartup: true });
-    const ext = await activityFixture(f);
-    f.script(fixtureCell('js', js, { title: 'The narrow editor title should not displace its language' }),
-      fixtureCell('py', py, { language: 'py' }), fixtureCell('err', fail), answer());
-    const flags = [...sessionFlags(f), '--use-theme', name, ...ext];
-    const raw = await probe(f, [...flags, ...withPrompt()], tap('Elapsed ') + 'puts "LIVE_CELL"\n' + tap(ready)
-      + 'puts "EXPAND_CELL"\nsend -- "\\017"\n' + tap('HIDDEN_SOURCE') + tap('CELL_OUT_6'), {}, { columns: 60 });
-    const [live, compact, expanded] = raw.split(/LIVE_CELL|EXPAND_CELL/);
-    const reopened = await probe(f, flags, tap(ready), {}, { columns: 60 });
-    for (const view of [compact, expanded, reopened]) assert.match(plain(view), /CELL_OUT_0/);
-    assert.doesNotMatch(plain(compact), /HIDDEN_SOURCE|CELL_OUT_6/);
-    assert.match(plain(expanded), /HIDDEN_SOURCE[\s\S]*CELL_OUT_6/);
-    if (name === 'dark') {
-      assert.match(plain(raw), /activity_fixture · succeeded/);
-      assert.match(plain(reopened), /waiting_fixture · succeeded/);
-      assert.match(plain(raw), /codemode · Python/);
-    } else {
-      const c = colors[name];
-      assert.doesNotMatch(plain(raw + reopened), /(?:activity|waiting)_fixture ·|earlier call details|more calls?,/);
-      assert.match(plain(live), /codemode  \[JS\]/);
-      assert.match(plain(reopened), /codemode  \[JS\]  The narrow editor/);
-      assert.match(plain(reopened), /codemode  \[PY\]/);
-      const rows = painted(reopened);
-      for (const [lang, payload] of [['JS', 'CELL_OUT_0'], ['PY', 'PY_OUT'], ['JS', 'Eval error: REAL_CELL_ERROR']]) {
-        assert.ok(rows.some((row, i) => row.startsWith('codemode  [' + lang + ']') && rows[i + 1] === payload), plain(reopened));
-        const marks = stylesAt(reopened, payload);
-        assert.ok(marks.length && marks.every(s => s.bg === c.editor), JSON.stringify(marks));
-      }
-      assert.doesNotMatch(plain(raw + reopened), /(?:^|[\r\n])\s*(?:OUT|ERR)  /);
-      assert.match(plain(reopened), /\b1\s+await tool\.activity_fixture/);
-      assert.ok(painted(reopened).some(line => /^x+WRAP_TAIL";$/.test(line)), plain(reopened));
-      fgBg(reopened, 'codemode', c.gold, c.status, true);
-      fgBg(reopened, 'await', c.blue, c.editor);
-      fgBg(reopened, 'WRAP_TAIL', c.ochre, c.editor);
-      assert.ok(stylesAt(reopened, 'WRAP_TAIL').every(s => s.fg === c.ochre && s.bg === c.editor));
-      assert.ok(painted(expanded).some(line => line === 'CELL_OUT_6'));
-      assert.match(plain(reopened), timePattern);
-    }
-    assert.equal(wire(f, 'js'), Array.from({length: 7}, (_, i) => 'CELL_OUT_' + i + '\n').join(''));
-    assert.equal(wire(f, 'py'), 'PY_OUT\n');
-    assert.match(wire(f, 'err') ?? '', /Eval error: REAL_CELL_ERROR/);
-    assert.deepEqual(((await savedResults(f))[0].details as EvalDetails).calls.map(c => [c.name, c.status]),
-      [['activity_fixture', 'succeeded'], ['waiting_fixture', 'succeeded']]);
-    assert.equal(f.requests.length, 4);
-  }
-});
-
-test('PH-32 places one Codemode completion footer after the cell output', pty, async t => {
-  for (const name of [...bundled, 'dark'] as const) {
-    const f = await profile(t, { quietStartup: true });
-    const ext = await activityFixture(f);
-    const flags = [...sessionFlags(f), '--use-theme', name, ...ext];
-    f.script(fixtureCommand('bok', 'echo B_FOOT_OK'), fixtureCommand('berr', 'echo B_FOOT_ERR; exit 9'),
-      fixtureCommand('btime', 'sleep 10', 0.3), fixtureCell('caught', 'try { await tool.failure_fixture({}); } catch {}'),
-      fixtureCell('out', 'await tool.waiting_fixture({}); print("CELL_"+"FOOT_OK")'),
-      fixtureCell('err', 'throw new Error("CELL_"+"FOOT_ERR")'),
-      fixtureCell('timeout', 'await tool.waiting_fixture({});', { timeout: 0.3 }),
-      fixtureCommand('bcancel', 'printf "%s%s\n" B_FOOT_ CANCEL; sleep 20'),
-      fixtureCell('cancel', 'await tool.waiting_fixture({}); print("SHOULD_NOT_RUN")'));
-    const native = name === 'dark';
-    const raw = await probe(f, [...flags, ...withPrompt()], tap('CELL_FOOT_OK') + tap('B_FOOT_CANCEL')
-      + 'send -- "\\033"\n' + tap('Command aborted') + 'submit "Cancel the cell"\n'
-      + tap('SHOULD_NOT_RUN') + 'puts "CANCEL_PHASE"\n' + tap('Elapsed 1.') + 'puts "LIVE_CELL_END"\n'
-      + 'send -- "\\033"\n' + tap('Eval cancelled'));
-    const live = raw.split(/CANCEL_PHASE|LIVE_CELL_END/)[1];
-    assert.doesNotMatch(plain(live), /Took | · (?:Failed|Cancelled|Succeeded|Timed out)/);
-    const reopened = await probe(f, flags, tap('Eval cancelled'));
-    if (native) {
-      assert.match(plain(reopened), /failure_fixture · failed/);
-      assert.match(plain(reopened), timePattern);
-      assert.doesNotMatch(plain(reopened), / · (?:Failed|Cancelled|Succeeded|Timed out)/);
-    } else {
-      const c = colors[name];
-      footerAfter(reopened, /^CELL_FOOT_OK$/, 'Succeeded', undefined, c.editor);
-      footerAfter(reopened, /^Eval error: CELL_FOOT_ERR$/, 'Failed', undefined, c.editor);
-      footerAfter(reopened, /^Eval error: .*timed out/i, 'Timed out', undefined, c.editor);
-      footerAfter(reopened, /^Eval error: Eval cancelled$/, 'Cancelled', undefined, c.editor);
-      footerAfter(reopened, /codemode  \[JS\].*1 line$/, 'Succeeded', undefined, c.editor);
-      const rows = painted(reopened);
-      assert.equal(rows.filter(line => /(?:^| · )(?:Succeeded|Failed|Timed out|Cancelled)$/.test(line)).length, 9);
-      assert.equal(rows.filter(line => /Took /.test(line)).length, 9);
-      assert.doesNotMatch(plain(reopened), /\(no output\)|failure_fixture ·/);
-      for (const outcome of ['Succeeded', 'Failed', 'Timed out', 'Cancelled']) {
-        fgBg(reopened, outcome, outcome === 'Succeeded' ? c.success : c.error, c.terminal);
-        fgBg(reopened, outcome, outcome === 'Succeeded' ? c.success : c.error, c.editor);
-      }
-      fgBg(reopened, 'Took ', c.muted, c.editor);
-      assert.ok(stylesAt(reopened, 'codemode').filter(s => s.bg === c.status).every(s => s.fg === c.gold));
-    }
-    assert.equal(wire(f, 'out'), 'CELL_FOOT_OK\n');
-    assert.equal(wire(f, 'caught'), '(no output)');
-    assert.match(wire(f, 'err') ?? '', /Eval error: CELL_FOOT_ERR/);
-    const stored = await savedResults(f);
-    assert.match(JSON.stringify(stored.find(r => r.toolCallId === 'cancel')?.content), /Eval error: Eval cancelled/);
-    assert.equal(stored.find(r => r.toolCallId === 'caught')?.isError, false);
-    assert.equal(f.requests.length, 9);
-  }
-});
-
 test('PH-32 observes owned tool presentation without user content', pty, async t => {
-  const calls = (): ReturnType<typeof toolCall | typeof answer>[] => [fixtureCommand('b', 'printf PH32_PRIVATE_OUTPUT'),
-    fixtureCell('c', 'print("PH32_PRIVATE_SOURCE")', { title: 'PH32_PRIVATE_TITLE' }), answer()];
+  const calls = (): ReturnType<typeof toolCall | typeof answer>[] => [fixtureCommand('b', 'printf PH32_PRIVATE_OUTPUT'), answer()];
   for (const [name, branch, enabled] of [['pilcrow-dark', 'bundled', true], ['dark', 'native', true], ['pilcrow-light', 'bundled', false]] as const) {
     const f = await profile(t, { quietStartup: true });
     f.script(...calls());
@@ -788,11 +599,11 @@ test('PH-32 observes owned tool presentation without user content', pty, async t
       + 'send -- "\\017"\ndrain 1\nsend -- "\\017"\n', { PILCROW_DIAGNOSTICS: enabled ? '1' : '0' });
     const records = events(raw, 'tool.presentation');
     if (!enabled) { assert.deepEqual(records, []); continue; }
-    assert.equal(records.length, 8);
+    assert.equal(records.length, 4);
     const run = events(raw, 'provider.turn')[0]?.run_id;
     assert.ok(run);
-    assert.equal(new Set(records.map(e => e.operation_id)).size, 2);
-    for (const tool of ['bash', 'codemode']) {
+    assert.equal(new Set(records.map(e => e.operation_id)).size, 1);
+    for (const tool of ['bash']) {
       const row: Event[] = records.filter((e): boolean => e.tool === tool);
       assert.deepEqual(row.map(e => [e.signal, e.outcome, e.branch, e.run_id]),
         ['span', 'metric', 'metric', 'log'].map((signal): [string, string, string, string] => [signal, 'success', branch, run]));
@@ -809,6 +620,38 @@ test('PH-32 observes owned tool presentation without user content', pty, async t
     { env: { PILCROW_DIAGNOSTICS: '1' } });
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stdout, /PH32_PRIVATE_OUTPUT/);
-  assert.match(run.stdout, /PH32_PRIVATE_SOURCE/);
   assert.deepEqual(events(run.stderr, 'tool.presentation'), []);
+});
+
+
+test('PH-45 uses the selected glyph only in the bundled working row', pty, async t => {
+  for (const [preset, glyph, indexed] of [['unicode', '▪', false], ['nerd', '', false], ['ascii', '#', true]] as const) {
+    const f = await profile(t);
+    const ext = await inspection(f);
+    f.script(delayed('PRESET_GOLD_DONE'), delayed('PRESET_NATIVE_DONE'));
+    const raw = await probe(f, [...clean, ...ext, ...withPrompt('Check bundled working row')], tap('PRESET_GOLD_DONE') + '\n' + [
+      'puts "CUT_PRESET_NATIVE"', 'submit "/theme-probe-switch dark"', 'see "ACTIVE_switch_dark"',
+      'submit "Check native working row"', 'see "PRESET_NATIVE_DONE"',
+    ].join('\n') + '\n', { PILCROW_TUI_GLYPHS: preset, ...(indexed ? { COLORTERM: '' } : {}) });
+    const [bundled, native] = raw.split('CUT_PRESET_NATIVE').map(plain);
+    assert.ok(bundled!.includes(glyph.repeat(5) + ' Working'), preset);
+    assert.match(native!, /Working/);
+    assert.ok(!native!.includes(glyph.repeat(5) + ' Working'), preset);
+    assert.ok(bundled!.includes(goldMark), 'the startup wordmark is unchanged');
+  }
+});
+
+test('PH-45 defaults to Unicode and does not render headlessly', pty, async t => {
+  for (const preset of [undefined, '', 'not-a-preset']) {
+    const f = await profile(t);
+    f.script(delayed('UNICODE_DEFAULT_DONE'));
+    const raw = await probe(f, [...clean, ...withPrompt('Check Unicode default')], tap('UNICODE_DEFAULT_DONE'), { PILCROW_TUI_GLYPHS: preset });
+    assert.match(plain(raw), /▪▪▪▪▪ Working/);
+  }
+  const f = await profile(t);
+  f.script(text('HEADLESS_DONE'));
+  const run = await f.run('Check headless.', [], { env: { PILCROW_TUI_GLYPHS: 'nerd' } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stdout, /HEADLESS_DONE/);
+  assert.doesNotMatch(run.stdout + run.stderr, /|▪▪▪▪▪ Working/);
 });

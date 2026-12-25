@@ -1,0 +1,1 @@
+Resolve the glyph once on interactive entry; pass a single character through `installStartupBrand` to `workingGold` for both animated and static frames. Keep the existing theme ownership gate. Use the same values and default as 0.8.0 without importing its background UI.

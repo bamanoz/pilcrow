@@ -29,7 +29,7 @@ type HeaderHost = {
 
 // Pi 1.10 has a replacement API, not a way to decorate its built-in header or
 // supply a lower-priority working default. Adapt only this interactive host.
-export function installStartupBrand(mode: InteractiveMode, diagnostics: Diagnostics): void {
+export function installStartupBrand(mode: InteractiveMode, diagnostics: Diagnostics, glyph: string): void {
   const host = mode as unknown as HeaderHost;
   const version = packageVersion();
   let liveTheme: Theme | undefined;
@@ -44,7 +44,7 @@ export function installStartupBrand(mode: InteractiveMode, diagnostics: Diagnost
     if (working !== undefined || !isPolishedGold(theme)) return working;
     const key = theme.appearance + ':' + theme.getColorMode();
     if (goldKey !== key) {
-      goldFrames = workingGold(theme);
+      goldFrames = workingGold(theme, glyph);
       goldKey = key;
     }
     return goldFrames;

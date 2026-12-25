@@ -1,11 +1,60 @@
 scopes:
+  pilcrow-tool-exclusions:
+    PH-47.accumulation:
+      evidence:
+        - 'node-test::test/configured-tools.test.ts::PH-47 repeated exclusions survive reload in the configured tool helper'
+        - 'node-test::test/bash-mcp.test.ts::PH-47 MCP exclusions remove access without disabling the server'
+    PH-47.invalid-value:
+      evidence:
+        - 'node-test::test/cli.test.ts::PH-47 invalid exclusions fail before the agent starts'
+    PH-47.resume:
+      evidence:
+        - 'node-test::test/resume.test.ts::PH-47 the interactive quit hint preserves tool exclusions'
+  unify-configured-tool-access:
+    PH-05.native-default-tools:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 Pi profiles and CLI cannot add model tools"
+    PH-05.fixed-dispatch:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 replacement Bash is the only direct callable"
+    PH-46.prompt-catalog:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 the request meter explains configured tool discovery without listing tools"
+    PH-46.native-dispatch:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 Bash lists describes and calls configured tools using native Pi dispatch"
+    PH-46.native-denial:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 unavailable or denied configured tools never execute"
+    PH-46.cli-exclusion:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 explicit CLI exclusions remove configured tools from all routes"
+    PH-46.bash-excluded:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 excluding Bash removes the live helper route"
+    PH-46.live-session:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 configured tool access follows the live session"
+    PH-46.mcp-isolation:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 no-mcp preserves configured tools and disables MCP routes"
+    PH-46.diagnostics:
+      evidence:
+        - "node-test::test/configured-tools.test.ts::PH-46 configured tool calls emit correlated content-free diagnostics"
+  port-working-glyph-presets:
+    PH-45.presets:
+      evidence:
+        - "node-test::test/terminal-theme.test.ts::PH-45 uses the selected glyph only in the bundled working row"
+    PH-45.unicode-default:
+      evidence:
+        - "node-test::test/terminal-theme.test.ts::PH-45 defaults to Unicode and does not render headlessly"
   current:
     PH-38.no-mcp-server:
       evidence:
         - "node-test::test/bash-mcp.test.ts::PH-38 no-mcp keeps built-in servers stopped across session replacement"
     PH-38.no-mcp-routes:
       evidence:
-        - "node-test::test/bash-mcp.test.ts::PH-38 no-mcp leaves neither nested built-in MCP route"
+        - "node-test::test/bash-mcp.test.ts::PH-38 no-mcp disables the Bash MCP bridge"
     PH-39.native-cache-mode:
       evidence:
         - "node-test::test/resume.test.ts::PH-39 session status honors the native cache warming mode"
@@ -21,9 +70,6 @@ scopes:
     PH-01.cli-help:
       evidence:
         - "node-test::test/cli.test.ts::PH-01 top-level help uses pc and preserves the Pi profile override"
-    PH-01.optional-python:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-01 missing Python does not disable pc, JS, or Bash"
     PH-02.indexed-amber:
       evidence:
         - "node-test::test/resume.test.ts::PH-02 indexed color keeps the original amber mark"
@@ -43,7 +89,7 @@ scopes:
         - "node-test::test/resume.test.ts::the interactive quit hint resumes the same session through pc"
     PH-02.tool-presentation:
       evidence:
-        - "node-test::test/resume.test.ts::PH-02 styles model Bash and Codemode without changing their results"
+        - "node-test::test/resume.test.ts::PH-02 styles model Bash without changing its results"
     PH-02.user-presentation:
       evidence:
         - "node-test::test/resume.test.ts::PH-02 user extensions override Pilcrow presentation on startup and after reload"
@@ -55,7 +101,7 @@ scopes:
         - "node-test::test/resume.test.ts::PH-02 shows the Pilcrow working indicator only during an active response"
     PH-04.context-agency:
       evidence:
-        - "node-test::test/context-transcript.test.ts::PH-04 directs proactive context maintenance only with an edit route"
+        - "node-test::test/context-transcript.test.ts::PH-04 leaves context edits optional whenever the route is available"
     PH-04.context-files:
       evidence:
         - "node-test::test/project-context.test.ts::PH-04 forwards Pi-discovered context by default and honors --no-context-files"
@@ -65,18 +111,6 @@ scopes:
     PH-04.task-agency:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-04 gives the agent ownership of its approach"
-    PH-05.codemode-activation:
-      evidence:
-        - "node-test::test/codemode-settings.test.ts::PH-05 MCP auto-activation honors the native switch and hard exclusion"
-    PH-05.codemode-presentation:
-      evidence:
-        - "node-test::test/codemode-settings.test.ts::PH-05 only mode hides direct calls and retains nested Bash across reload"
-    PH-05.native-default-tools:
-      evidence:
-        - "node-test::test/codemode-settings.test.ts::PH-05 applies Pi tool selection and trusted project precedence"
-    PH-05.python-tool-policy:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-05 Python bridge checks cell identity, request bounds and Pi tool policy"
     PH-06.replace-result:
       evidence:
         - "node-test::test/context.test.ts::PH-06 replaces only the selected Bash result, including after reopening"
@@ -85,40 +119,16 @@ scopes:
         - "node-test::test/context-transcript.test.ts::PH-07 replaces the editable prefix with a model-written summary and reopens it"
     PH-08.invalid-edits:
       evidence:
-        - "node-test::test/context.test.ts::PH-08 rejects invalid edits and rolls back a failed parent without touching sibling history"
-    PH-08.python-transaction:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-08 applies a Python context edit only after the parent cell succeeds"
-    PH-11.codemode-loadout:
-      evidence:
-        - "node-test::test/codemode-settings.test.ts::PH-11 describes effective Codemode visibility and correlates denied direct calls"
+        - "node-test::test/context.test.ts::PH-08 rejects invalid edits and rolls back a timed-out draft without touching sibling history"
     PH-11.diagnostics-rename:
       evidence:
         - "node-test::test/cli.test.ts::PH-11 enables branded diagnostics only with the canonical opt-in"
-    PH-11.eval-diagnostics:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 bounds persisted activity and preserves shell failure, timeout and strict language tokens"
     PH-17.shared-environment:
       evidence:
-        - "node-test::test/bash.test.ts::PH-17 retains shell changes to inherited environment across Bash and sh()"
+        - "node-test::test/bash.test.ts::PH-17 retains shell changes to inherited environment across Bash calls"
     PH-17.timeout-reset:
       evidence:
         - "node-test::test/bash.test.ts::Bash rejects invalid deadlines without running the command and resets on a real timeout"
-    PH-18.js-cancel:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 finalizes live activity when Escape cancels the Eval"
-    PH-18.js-renderer:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 renders a single live Eval row with native expansion and restores it on reopen"
-    PH-18.python-reap:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 force-reaps a Python cell that ignores SIGINT and SIGTERM"
-    PH-18.python-renderer:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 Python PTY highlights source, expands, restores and cancels live activity"
-    PH-18.python-state:
-      evidence:
-        - "node-test::test/eval.test.ts::PH-18 retains Python state, bridges shared tools, and resets only Python on timeout"
     PH-19.package-version:
       evidence:
         - "node-test::test/cli.test.ts::PH-19 Bun entry reports the package version without starting workers"
@@ -140,14 +150,9 @@ scopes:
     PH-25.bash-rewrite:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 adopts a complete Bash transcript rewrite and stock Pi resumes it"
-    PH-25.codemode-parity:
-      evidence:
-        - "node-test::test/context-transcript.test.ts::PH-25 gives both Codemode languages the same writable transcript and stock handoff"
-        - "node-test::test/context-transcript.test.ts::PH-25 shares the cell path with nested Bash and removes it before the next request"
     PH-25.context-env-compat:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 scopes the canonical Bash context path to eligible invocations"
-        - "node-test::test/context-transcript.test.ts::PH-25 shares the cell path with nested Bash and removes it before the next request"
     PH-25.crash-cleanup:
       evidence:
         - "node-test::test/transcript-cleanup.test.ts::PH-25 reaps a killed edit without touching a live session or native history"
@@ -155,9 +160,9 @@ scopes:
     PH-25.denial:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 RPC abort removes an abandoned edit and replacement sessions remain editable"
-        - "node-test::test/context-transcript.test.ts::PH-25 does not adopt a rewrite from a nonzero Bash invocation or a failed Eval cell"
+        - "node-test::test/context-transcript.test.ts::PH-25 adopts a valid Bash edit despite nonzero exit"
         - "node-test::test/context-transcript.test.ts::PH-25 rejects two independently edited files from a parallel native tool batch"
-        - "node-test::test/context.test.ts::PH-08 rejects invalid edits and rolls back a failed parent without touching sibling history"
+        - "node-test::test/context.test.ts::PH-08 rejects invalid edits and rolls back a timed-out draft without touching sibling history"
     PH-25.diagnostics:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 reports correlated content-free transcript outcomes"
@@ -167,12 +172,9 @@ scopes:
         - "node-test::test/context-transcript.test.ts::PH-25 restores the last accepted transcript after provider rejection"
         - "node-test::test/context-transcript.test.ts::PH-25 does not classify an unrelated HTTP 400 as rejected history"
         - "node-test::test/context-transcript.test.ts::PH-25 keeps the working revision across native transient retry"
-    PH-25.legacy-removal:
-      evidence:
-        - "node-test::test/context-transcript.test.ts::PH-25 removes the former context tool from both Codemode languages"
     PH-25.prompt-access:
       evidence:
-        - "node-test::test/context-transcript.test.ts::PH-25 explains transcript access in the system prompt for the active routes"
+        - "node-test::test/context-transcript.test.ts::PH-25 describes the stock Bash draft only when Bash is available"
     PH-25.replay-compaction:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 replays transcript revisions into native overflow compaction"
@@ -199,7 +201,7 @@ scopes:
         - "node-test::test/startup-output.test.ts::PH-26 keeps RPC startup and replacement output clean while extensions write"
     PH-27.bash-lifecycle:
       evidence:
-        - "node-test::test/bun-runtime.test.ts::PH-27 cancellation resets active but not idle Bash"
+        - "node-test::test/bun-runtime.test.ts::PH-27 ordinary nonzero exits preserve retained state and deadlines reset it"
     PH-27.ipc-environment:
       evidence:
         - "node-test::test/bun-runtime.test.ts::PH-27 in-process Bash strips launch IPC environment"
@@ -207,7 +209,7 @@ scopes:
     PH-28.bun-cli:
       evidence:
         - "node-test::test/bun-runtime.test.ts::PH-28 the Bun build exposes the installed CLI without Node on PATH"
-        - "node-test::test/context-transcript.test.ts::PH-25 gives both Codemode languages the same writable transcript and stock handoff"
+        - "node-test::test/context-transcript.test.ts::PH-25 adopts a complete Bash transcript rewrite and stock Pi resumes it"
         - "node-test::test/startup-output.test.ts::PH-26 keeps print and JSON output clean while extensions write"
         - "node-test::test/startup-output.test.ts::PH-26 keeps RPC startup and replacement output clean while extensions write"
         - "node-test::test/resume.test.ts::the interactive quit hint resumes the same session through pc"
@@ -234,7 +236,7 @@ scopes:
     PH-31.unified-presentation:
       evidence:
         - "node-test::test/terminal-theme.test.ts::PH-31 switches the startup mark and working row with the active Pilcrow theme"
-        - "node-test::test/terminal-theme.test.ts::PH-31 switches model Bash and Codemode accents without changing results"
+        - "node-test::test/terminal-theme.test.ts::PH-31 switches model Bash accents without changing results"
     PH-32.bash-completion-footer:
       evidence:
         - "node-test::test/terminal-theme.test.ts::PH-32 places one Bash completion footer after the native output"
@@ -244,18 +246,6 @@ scopes:
     PH-32.bash-terminal-row:
       evidence:
         - "node-test::test/terminal-theme.test.ts::PH-32 renders model Bash on a theme-matched terminal surface"
-    PH-32.codemode-cell:
-      evidence:
-        - "node-test::test/terminal-theme.test.ts::PH-32 renders a read-only Codemode editor pane without separate activity"
-    PH-32.codemode-completion-footer:
-      evidence:
-        - "node-test::test/terminal-theme.test.ts::PH-32 places one Codemode completion footer after the cell output"
-    PH-32.codemode-stream-cursor:
-      evidence:
-        - "node-test::test/terminal-theme.test.ts::PH-32 moves the Codemode caret across wrapped streamed source"
-    PH-32.native-tool-title:
-      evidence:
-        - "node-test::test/terminal-theme.test.ts::PH-32 styles native tool titles without a leading bar"
     PH-32.presentation-diagnostics:
       evidence:
         - "node-test::test/terminal-theme.test.ts::PH-32 observes owned tool presentation without user content"
@@ -265,6 +255,16 @@ scopes:
     PH-25.orphan-tool-result:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 reports orphan transcript tool results without committing the edit"
+    PH-05.native-default-tools:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 Pi profiles and CLI cannot add model tools"
+        - "node-test::test/resume.test.ts::PH-02 user extensions override Pilcrow presentation on startup and after reload"
+    PH-05.fixed-dispatch:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 replacement Bash is the only direct callable"
+    PH-25.edit-after-nonzero:
+      evidence:
+        - "node-test::test/context-transcript.test.ts::PH-25 adopts a valid Bash edit despite nonzero exit"
   publish-dockerhub-image:
     PH-35.release-0.7.0-matrix:
       evidence:
@@ -282,9 +282,6 @@ scopes:
     PH-33.standalone-cli:
       evidence:
         - "node-test::test/standalone-delivery.test.ts::PH-33 extracted standalone runs a retained session without external runtimes"
-    PH-33.standalone-python:
-      evidence:
-        - "node-test::test/standalone-delivery.test.ts::PH-33 missing Python does not disable standalone Bash and JS"
     PH-34.release-verified-matrix:
       evidence:
         - "node-test::test/standalone-release.test.ts::PH-34 complete standalone matrix records the exact release bytes"

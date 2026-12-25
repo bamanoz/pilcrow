@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
-export type Operation = 'cli.version' | 'startup.brand' | 'startup.theme' | 'pilcrow.run' | 'provider.turn' | 'context.edit' | 'context.cleanup' | 'context.compact' | 'tool.denial' | 'extension.profile_check' | 'tool.presentation' | 'bash.run' | 'bash.init' | 'supervisor.run' | 'supervisor.restart' | 'eval.run' | 'mcp.bash.dispatch';
+export type Operation = 'cli.version' | 'startup.brand' | 'startup.theme' | 'pilcrow.run' | 'provider.turn' | 'context.edit' | 'context.cleanup' | 'context.compact' | 'tool.denial' | 'extension.profile_check' | 'tool.presentation' | 'bash.run' | 'bash.init' | 'supervisor.run' | 'supervisor.restart' | 'mcp.bash.dispatch' | 'tool.bash.dispatch';
 export type Outcome = 'success' | 'denied' | 'error' | 'aborted';
 export type Reason = 'invalid_manifest' | 'missing_tool_result' | 'orphan_tool_result' | 'invalid_target' | 'empty_content' | 'mutation_limit' | 'parent_failed' | 'invalid_boundary' |
   'shutdown' | 'manual' | 'threshold' | 'overflow' | 'direct_call' | 'trusted' | 'untrusted' | 'tool_policy' | 'provider_error' |
@@ -14,12 +14,10 @@ const presentationBranches = ['bundled', 'native', 'fallback'] as const;
 export type PresentationBranch = typeof presentationBranches[number];
 export type Finish = (outcome: Outcome, reason?: Reason, branch?: BrandBranch | ThemeBranch | PresentationBranch) => void;
 export interface ProfileLoadout {
-  codemode_mode: 'on' | 'only';
-  codemode_active: boolean;
   bash_direct: boolean;
 }
 export interface Diagnostics {
-  start(operation: Operation, language?: 'js' | 'py' | 'bash' | 'codemode', profile?: ProfileLoadout): Finish;
+  start(operation: Operation, language?: 'bash', profile?: ProfileLoadout): Finish;
 }
 
 const noop = () => {};
@@ -46,8 +44,7 @@ export function createDiagnostics(enabled = process.env.PILCROW_DIAGNOSTICS === 
           ...(operation === 'startup.brand' && branch && brandBranches.includes(branch as BrandBranch) ? { branch } : {}),
           ...(operation === 'startup.theme' && branch && themeBranches.includes(branch as ThemeBranch) ? { branch } : {}),
           ...(operation === 'extension.profile_check' && profile ? profile : {}),
-          ...(operation === 'tool.presentation' && (language === 'bash' || language === 'codemode') && branch && presentationBranches.includes(branch as PresentationBranch) ? { tool: language, branch } : {}),
-          ...(operation === 'eval.run' && (language === 'js' || language === 'py') ? { language } : {}) };
+          ...(operation === 'tool.presentation' && language === 'bash' && branch && presentationBranches.includes(branch as PresentationBranch) ? { tool: language, branch } : {}) };
         const detail = reason !== undefined && reasons.has(reason) ? { reason } : {};
         const records = [
           { signal: 'span', ...identity, ...detail, duration_ms },

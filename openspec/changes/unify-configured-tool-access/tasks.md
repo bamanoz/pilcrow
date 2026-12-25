@@ -1,0 +1,4 @@
+- [x] Apply the approved configured-tool contract to the Bash-only 0.9.0 worktree; preserve the fixed direct model surface and stock/replacement distinction.
+- [x] Port the live Bash bridge, configured defaults, CLI/prompt/diagnostics and usage.
+- [x] Verify exact PH-05 and PH-46 provider/CLI evidence, including cross-invocation state, reload, exclusion, denied direct calls, MCP and replacement Bash.
+- [x] Run owner-wide spec validation, exact evidence, and native tests; no release or archive.

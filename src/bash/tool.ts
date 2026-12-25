@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Box, Spacer, Text, type Component } from '@earendil-works/pi-tui';
 import { displayToolText, presentTool, terminalRgb, toolFooter, toolInterruption,
   type ToolInterruption, type ToolPresentationState } from '../startup/pilcrow-theme.js';
-import { openBashMcp } from './mcp.js';
+import { openBashToolBridge } from './mcp.js';
 import type { Diagnostics } from '../diagnostics.js';
 import { ExecutionFailure } from '../execution-failure.js';
 import { RetainedBash } from './retained-shell.js';
@@ -49,7 +49,7 @@ function promptDirectory(cwd: string): string {
   return promptText(!below ? '~' : below === '..' || below.startsWith('..' + sep) || isAbsolute(below) ? path : '~' + sep + below);
 }
 
-// Pi dispatches direct and nested Bash through this one session-owned tool.
+// Pi dispatches model Bash through this one session-owned tool.
 // The adapter owns the invocation deadline, MCP lease and transcript overlay.
 export function registerModelBash(pi: ExtensionAPI, diagnostics: Diagnostics, transcript?: TranscriptAccess, interactive = false): () => Promise<void> {
   const bash = new RetainedBash(diagnostics);
@@ -70,11 +70,11 @@ export function registerModelBash(pi: ExtensionAPI, diagnostics: Diagnostics, tr
       }
       const deadline = new AbortController();
       const invocationSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
-      const contextPath = await transcript?.path(id, 'bash', invocationSignal);
-      let bridge: Awaited<ReturnType<typeof openBashMcp>>;
+      const contextPath = await transcript?.path(id, invocationSignal);
+      let bridge: Awaited<ReturnType<typeof openBashToolBridge>> | undefined;
       let timer: NodeJS.Timeout | undefined;
       try {
-        bridge = await openBashMcp(pi, ctx, diagnostics, invocationSignal);
+        bridge = await openBashToolBridge(pi, ctx, diagnostics, invocationSignal);
         const result = await bash.run({ command, cwd, env, timeoutMs, contextPath, mcpEnv: bridge?.env,
           signal: invocationSignal, onData, onStart: () => {
             if (timeoutMs !== undefined) timer = setTimeout(() => deadline.abort(), timeoutMs);
@@ -83,6 +83,7 @@ export function registerModelBash(pi: ExtensionAPI, diagnostics: Diagnostics, tr
         if (result.timedOut || deadline.signal.aborted) throw new ExecutionFailure('timeout', `timeout:${timeout}`);
         if (result.cancelled) throw new ExecutionFailure('cancelled', 'aborted');
         finish(result.exitCode === 0 ? 'success' : 'error', result.exitCode === 0 ? undefined : result.exitCode === null ? 'runtime_failure' : 'nonzero_exit');
+        if (result.exitCode !== null) transcript?.complete(id);
         return { exitCode: result.exitCode };
       } catch (error) {
         const reason = signal?.aborted ? 'cancelled' : deadline.signal.aborted ? 'timeout' :
@@ -184,7 +185,7 @@ export function registerModelBash(pi: ExtensionAPI, diagnostics: Diagnostics, tr
       },
     } satisfies Pick<typeof bashTool, 'renderShell' | 'renderCall' | 'renderResult'> : {}),
     // Let Pi settle discovery for explicit helper calls without delaying ordinary Bash.
-    reachesTools: ({ command }) => typeof command === 'string' && /\bmcp[ \t]+(?:tools|call)\b/.test(command) ? 'all' : [],
+    reachesTools: ({ command }) => typeof command === 'string' && /\b(?:mcp[ \t]+(?:tools|call)|tool[ \t]+(?:list|describe|call))\b/.test(command) ? 'all' : [],
     async execute(id, args, signal, onUpdate, ctx) {
       let reason: ToolInterruption | undefined;
       try {
@@ -198,7 +199,7 @@ export function registerModelBash(pi: ExtensionAPI, diagnostics: Diagnostics, tr
       }
     },
     defaultActive: false,
-    description: 'Persistent Bash: variables, functions, and aliases carry over between calls, including Codemode’s sh() and tool.bash(). Each call starts in the session working directory with set -e off. A timeout or cancellation resets the shell. ' + bashTool.description,
+    description: 'Persistent Bash: variables, functions, and aliases carry over between calls. Each call starts in the session working directory with set -e off. A timeout or cancellation resets the shell. ' + bashTool.description,
   });
   return () => bash.close();
 }

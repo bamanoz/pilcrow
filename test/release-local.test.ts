@@ -120,7 +120,7 @@ case "$1" in
     else
       test "$2" = --frozen-lockfile; test "$(cat source.txt)" = 'committed input'; test ! -e ignored.txt
       mkdir -p dist/test node_modules
-      printf '%s\n' "require('node:test')('release installed pc runs Bash and Eval', () => { require('node:assert').ok(require('node:fs').existsSync(process.env.PILCROW_BIN)) })" > dist/test/cli.test.js
+      printf '%s\n' "require('node:test')('release installed pc runs stateful Bash', () => { require('node:assert').ok(require('node:fs').existsSync(process.env.PILCROW_BIN)) })" > dist/test/cli.test.js
     fi;;
   *) exit 9;;
 esac`);

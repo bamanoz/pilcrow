@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -21,7 +21,7 @@ export type WireMessage = { tool_calls?: { id: string }[]; tool_call_id?: string
 export interface WireRequest {
   model: string;
   messages: WireMessage[];
-  tools?: { type: string; function: { name: string } }[];
+  tools?: { type: string; function: { name: string; parameters?: { properties?: Record<string, { type?: string }>; required?: string[] } } }[];
   [key: string]: unknown;
 }
 type WireUsage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; [key: string]: unknown };
@@ -55,6 +55,8 @@ type ToolEndEvent = Omit<Extract<JsonAgentSessionEvent, { type: 'tool_execution_
 type FixtureEvent = Exclude<JsonAgentSessionEvent, { type: 'tool_execution_end' }> | ToolEndEvent;
 export interface FixtureRun extends CommandResult { events: FixtureEvent[] }
 
+export const draftSystem = (request: WireRequest) => request.messages.filter(m => m.role === 'system' || m.role === 'developer').map(m => String(m.content)).join('\n');
+export const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 export const text = (content: string, usage?: WireUsage): StreamStep => ({ delta: { content }, usage });
 
 export function toolCall(id: string, name: string, input: unknown, usage?: WireUsage): StreamStep {
@@ -66,7 +68,11 @@ export function toolCall(id: string, name: string, input: unknown, usage?: WireU
   };
 }
 
-export const evalCell = (id: string, code: string, usage?: WireUsage) => toolCall(id, 'codemode', { language: 'js', code }, usage);
+// Run an editing fixture through stock Bash, without depending on a Pilcrow-specific interpreter.
+export const bashEdit = (id: string, script: string, timeout?: number) => toolCall(id, 'bash', {
+  command: "node --input-type=module -e '" + ('const p = process.env.PILCROW_CONTEXT_FILE; ' + script).replaceAll("'", "'\\''") + "'",
+  timeout,
+});
 export const providerError = (code: string, message: string, status = 400): ErrorStep => ({
   status, error: { code, message, type: 'invalid_request_error' },
 });
@@ -84,7 +90,7 @@ export async function fixture(t: Pick<TestContext, 'after'>, { settings, model, 
   const base = resolve(scratchRoot ?? process.env.PILCROW_TEST_TMPDIR ?? (
     existsSync(join(ccRoot, 'cc.yaml')) ? ccRoot : tmpdir()
   ));
-  const root = await mkdtemp(join(base, '.pilcrow-test-'));
+  const root = await realpath(await mkdtemp(join(base, '.pilcrow-test-')));
   const home = join(root, 'home');
   const cwd = join(root, 'work');
   const agentDir = join(home, '.pi', 'agent');
@@ -224,6 +230,14 @@ export async function fixture(t: Pick<TestContext, 'after'>, { settings, model, 
 
 // Pi 1.10's public test client launches its JS target with the literal 'node'.
 // Route only this exact target to Bun; keep fixture Node children and stock Pi independent.
+/** Make the same local CLI available to model Bash in this isolated profile. */
+export async function installBashCli(f: Awaited<ReturnType<typeof fixture>>) {
+  const bin = join(f.root, 'bin');
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, 'pc'), '#!/bin/sh\nexec ' + [f.executable, ...f.args].map(shellQuote).join(' ') + ' "$@"\n', { mode: 0o700 });
+  f.env.PATH = bin + delimiter + f.env.PATH;
+}
+
 export async function bunRpcEnvironment(f: Awaited<ReturnType<typeof fixture>>, cli: string) {
   const bin = join(f.root, 'rpc-test-bin');
   await mkdir(bin, { recursive: true });

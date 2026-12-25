@@ -4,7 +4,7 @@
 
 ## Current runtime
 
-The published npm package runs the agent on Bun 1.4.4+. Bash is in-process through OMP Shell; JavaScript and Python Codemode use separate workers. npm remains a registry and installer, not a second supported agent runtime. Python 3.9+ is needed only for Python cells. See the [CLI delivery specification](../openspec/specs/cli-delivery/spec.md) and [released platform scope](releasing.md#build-and-verify).
+The published npm package runs the agent on Bun 1.4.4+. Bash is in-process through OMP Shell. npm remains a registry and installer, not a second supported agent runtime. See the [CLI delivery specification](../openspec/specs/cli-delivery/spec.md) and [released platform scope](releasing.md#build-and-verify).
 
 The [archived Bun runtime change](../openspec/changes/archive/2026-12-14-bun-first-runtime/proposal.md) describes the transition from the Node host. Earlier standalone-compilation observations live in [historical runtime probes](runtime-probes.md); they do not establish support for a standalone release.
 
@@ -14,15 +14,15 @@ The [archived Bun runtime change](../openspec/changes/archive/2026-12-14-bun-fir
 
 Stock `main()` is not a one-line SDK invocation: it adds CLI argument and profile handling, session selection and project-trust handling, and registers built-in extensions such as MCP, tool search, and Codemode that a plain SDK session does not get automatically. It then uses `createAgentSessionRuntime` with a factory that prepares services and calls `createAgentSessionFromServices`, which delegates to `createAgentSession`. The CLI chooses `InteractiveMode`, print/JSON, or RPC on top of that shared session implementation.
 
-Pilcrow's [working launcher](../src/startup/run.ts) constructs that same `InteractiveMode` with its [own session wiring](../src/startup/session-runtime.ts). Ordinary assistant messages, the input editor, and the theme controller remain Pi-owned. [The startup brand adapter](../src/startup/brand.ts) modifies the built-in header, and [Codemode's display](../src/codemode/display.ts) renders its own tool output. Pre-chat startup dialogs are [a separate surface](usage.md#skills-extensions-and-mcp) and may use fallback colors.
+Pilcrow's [working launcher](../src/startup/run.ts) constructs that same `InteractiveMode` with its [own session wiring](../src/startup/session-runtime.ts). Ordinary assistant messages, the input editor, and the theme controller remain Pi-owned. [The startup brand adapter](../src/startup/brand.ts) modifies the built-in header, and [Bash's renderer](../src/bash/tool.ts) renders its own tool output. Pre-chat startup dialogs are [a separate surface](usage.md#skills-extensions-and-mcp) and may use fallback colors.
 
 For upstream behavior comparisons, verify the package versions resolved by the executable under review. The manifest and lockfile identify the intended source build, not what an existing ignored `node_modules` contains. Do not mix installed-launcher and checkout dependency observations.
 
 ### What the Pilcrow profile changes
 
-Pilcrow uses Pi’s native settings and resource loaders, but using the same profile is not the same as honoring every setting or CLI flag. The [profile settings adapter](../src/startup/profile-settings.ts) changes effective getters in the current process without editing profile files. It supplies the `bash`/`codemode` default and excludes Pi’s built-in Codemode. The [CLI entry](../bin/pilcrow.ts) also disables prompt templates and rejects some stock switches, including `--no-extensions` and system-prompt overrides. The [extension contract](../openspec/specs/pi-extensions/spec.md) lists the limits for extensions that replace model-facing behavior.
+Pilcrow uses Pi’s native settings and resource loaders, but using the same profile is not the same as honoring every setting or CLI flag. The [profile settings adapter](../src/startup/profile-settings.ts) changes effective getters in the current process without editing profile files. It supplies the `bash` default and excludes Pi’s built-in Codemode. The [CLI entry](../bin/pilcrow.ts) also disables prompt templates and rejects some stock switches, including `--no-extensions` and system-prompt overrides. The [extension contract](../openspec/specs/pi-extensions/spec.md) lists the limits for extensions that replace model-facing behavior.
 
-MCP routing and `--no-mcp` are separate. The [working launcher](../src/startup/session-runtime.ts) loads Pi’s MCP extension; its default `codemode` exposure does not declare individual MCP tools to the model. Explicit `direct` and `deferred` exposure follow Pi’s rules, and a selected `tool_search` can also promote eligible `codemode` tools. Disabling host tools does not create a direct route. The [Bash bridge](../src/bash/mcp.ts) uses the same live Pi session. `--no-mcp` disables only Pi’s built-in MCP integration for the invocation, including replacement sessions; it leaves profiles, independent extensions, and standalone `pc mcp` management commands alone.
+MCP routing and `--no-mcp` are separate. The [working launcher](../src/startup/session-runtime.ts) loads Pi’s MCP extension; no MCP exposure or tool-search setting can add direct model tools. The [Bash bridge](../src/bash/mcp.ts) uses the same live Pi session. `--no-mcp` disables only Pi’s built-in MCP integration for the invocation, including replacement sessions; it leaves profiles, independent extensions, and standalone `pc mcp` management commands alone.
 
 Pilcrow honors Pi’s `cacheWarming` setting (default `idle` in Pi 1.10.0). Warming can issue paid requests on eligible models; `off` does not disable normal provider prompt caching. See the effective mode in `/session`.
 
@@ -49,7 +49,6 @@ Name modules for the responsibility they own, not for the dependency they use. K
 | [startup](../src/startup/) | Profile settings, trust, selection, and TUI/print/RPC startup. [run.ts](../src/startup/run.ts) owns the output guards and mode dispatch. [session-runtime.ts](../src/startup/session-runtime.ts) constructs both initial and replacement sessions; new CLI routes should not duplicate that path. |
 | [profile](../src/profile/) | The built-in Pi extension: instructions, tool policy, and session lifecycle wiring. |
 | [bash](../src/bash/) | The model Bash tool, retained in-process shell, and invocation-scoped MCP bridge. Per-call overlays belong in the adapter; Pi still owns user Bash. |
-| [codemode](../src/codemode/) | The Eval tool, rendering, worker lifecycle, IPC protocol, and JS/Python runners. Its workers are not involved in Bash execution. |
 | [transcript](../src/transcript/) | The context meter, editable transcript, native session revision, validation, and cleanup. |
 
 [The launcher](../bin/pilcrow.ts) routes the fast paths, native Pi commands, and working sessions. Only cross-cutting modules ([diagnostics](../src/diagnostics.ts), [execution failures](../src/execution-failure.ts), and [IPC environment](../src/ipc-environment.ts)) live directly under `src/`.

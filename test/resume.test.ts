@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { bunRpcEnvironment, fixture, providerError, text, toolCall, type WireRequest } from './fixture-provider.js';
+import { bunRpcEnvironment, bashEdit, draftSystem, fixture, providerError, text, toolCall, type WireRequest } from './fixture-provider.js';
 
 const displayUser = 'fixture-user';
 const bashPromptPrefix = displayUser + '@' + hostname().split('.')[0] + ':';
@@ -58,8 +58,32 @@ test('the interactive quit hint resumes the same session through pc', { skip: !h
     '--agent-dir', profile, '--session-dir', f.sessionDir, '--session', header.id, '--', 'Continue.']);
   assert.equal(reopened.code, 0, reopened.stderr);
   assert.match(reopened.stdout, /REOPENED/);
-  assert.deepEqual(f.requests.at(-1)?.tools?.map(tool => tool.function.name), ['bash', 'codemode']);
+  assert.deepEqual(f.requests.at(-1)?.tools?.map(tool => tool.function.name), ['bash']);
   assert.ok(f.requests.at(-1)?.messages.some(m => m.role === 'assistant' && m.content === 'RESUME_FIXTURE_READY'));
+});
+
+test('PH-47 the interactive quit hint preserves tool exclusions', { skip: !hasExpect && 'requires expect for a PTY' }, async t => {
+  const f = await fixture(t);
+  f.script(text('RESUME_FIXTURE_READY'));
+  const output = await runTui(f, ['--no-approve', '--session-dir', f.sessionDir, '--session', f.session, '--tools', 'bash',
+    '--exclude-tools', 'ba*', '-xt', 'jig', '--', 'Test exclusions.']);
+  assert.deepEqual(f.requests[0]?.tools?.map(tool => tool.function.name) ?? [], []);
+  const hint = stripVTControlCharacters(output).match(/To resume this session:\r?\n([^\r\n]+)/)?.[1];
+  assert.ok(hint?.startsWith('pc --'), output);
+  assert.match(hint!, / --exclude-tools 'ba\*,jig'$/);
+  // Replay the printed command with the fixture executable, preserving shell quoting.
+  const sh = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  f.script(text('REOPENED_WITH_EXCLUSIONS'));
+  const reopened = spawn('sh', ['-c', [f.executable, ...f.args].map(sh).join(' ') + hint!.slice(2) + ' ' +
+    [...f.modelArgs, '--mode', 'json', '--no-approve', '--', 'Continue.'].map(sh).join(' ')], { cwd: f.cwd, env: f.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let response = '';
+  for (const stream of [reopened.stdout, reopened.stderr]) stream.setEncoding('utf8').on('data', chunk => { response += chunk; });
+  assert.deepEqual(await once(reopened, 'close'), [0, null], response);
+  assert.match(response, /REOPENED_WITH_EXCLUSIONS/);
+  const request = f.requests.at(-1)!;
+  assert.deepEqual(request.tools?.map(tool => tool.function.name) ?? [], []);
+  assert.doesNotMatch(draftSystem(request), /PILCROW_CONTEXT_FILE/);
+  assert.ok(request.messages.some(m => m.role === 'assistant' && m.content === 'RESUME_FIXTURE_READY'));
 });
 
 const pty = { skip: !hasExpect && 'requires expect for a PTY' };
@@ -222,48 +246,32 @@ test('PH-02 shows the Pilcrow working indicator only during an active response',
   }
 });
 
-test('PH-02 styles model Bash and Codemode without changing their results', pty, async t => {
+test('PH-02 styles model Bash without changing its results', pty, async t => {
   const f = await fixture(t, { settings: { theme: 'pilcrow-dark', quietStartup: true } });
   const bashCommand = "printf 'BASH_%s\\n' EARLY 2 3 4 5 6 LATE";
-  const code = [
-    'const ok = await sh("printf NESTED_OK");',
-    'try { await sh("exit 7"); } catch {}',
-    'print("CELL_" + "RESULT");',
-  ].join('\n');
-  await writeFile(join(f.cwd, 'control.txt'), 'CONTROL_PAYLOAD');
-  f.script(toolCall('brand_bash', 'bash', { command: bashCommand }),
-    toolCall('brand_cell', 'codemode', { language: 'js', title: 'Cell display', code }),
-    toolCall('brand_control', 'read', { path: 'control.txt' }), text('RESUME_FIXTURE_READY'));
-  const raw = await runTui(f, ['--tui-mode', 'regular', '--tools', 'bash,codemode,read', ...prompt], setup.replace('columns 100', 'columns 155') + String.raw`
+  f.script(toolCall('brand_bash', 'bash', { command: bashCommand }), text('RESUME_FIXTURE_READY'));
+  const raw = await runTui(f, ['--tui-mode', 'regular', '--tools', 'bash', ...prompt], setup.replace('columns 100', 'columns 155') + String.raw`
 see "RESUME_FIXTURE_READY"
 puts "CHECK_COLLAPSED"
 send -- "\017"
 see "BASH_EARLY"
 puts "CHECK_EXPANDED"
 quit
-`, { PILCROW_DIAGNOSTICS: '1' }, 4);
+`, { PILCROW_DIAGNOSTICS: '1' }, 2);
   const [collapsed, expanded] = raw.split('CHECK_COLLAPSED');
   assert.match(collapsed, /\x1b\[48;2;0;0;0m/);
-  assert.ok(plain(collapsed).includes(bashPromptPrefix + f.cwd + '$'), plain(collapsed));
-  assert.match(collapsed, /\x1b\[38;2;230;162;60m\x1b\[1mcodemode/);
-  assert.match(plain(collapsed), /codemode  \[JS\]  Cell display/);
-  assert.match(collapsed, /\x1b\[38;2;157;189;228mconst/);
-  assert.match(plain(collapsed), /Took [\d.]+m?s · Succeeded/);
+  assert.match(plain(collapsed), /fixture-user@[^:\s]+:/);
   assert.doesNotMatch(plain(collapsed), /bash · (?:succeeded|failed)/);
   assert.match(plain(collapsed), /earlier lines, ctrl\+o to expand/);
   assert.match(plain(collapsed), /BASH_LATE/);
   assert.doesNotMatch(plain(collapsed), /BASH_EARLY|▏ (?:read|Read)/);
-  assert.match(plain(collapsed), /CONTROL_PAYLOAD|control\.txt/);
   assert.match(plain(expanded), /BASH_EARLY/);
   const result = (id: string) => f.requests.at(-1)?.messages.find(m => m.role === 'tool' && m.tool_call_id === id)?.content;
   assert.equal(result('brand_bash'), 'BASH_EARLY\nBASH_2\nBASH_3\nBASH_4\nBASH_5\nBASH_6\nBASH_LATE\n');
-  assert.equal(result('brand_cell'), 'CELL_RESULT\n');
-  assert.match(String(result('brand_control')), /CONTROL_PAYLOAD/);
   const spans = (name: string) => operation(raw, name).filter(record => record.signal === 'span');
-  assert.deepEqual(spans('bash.run').map(record => record.outcome), ['success', 'success', 'error']);
-  assert.deepEqual(spans('eval.run').map(record => record.outcome), ['success']);
+  assert.deepEqual(spans('bash.run').map(record => record.outcome), ['success']);
   assert.ok(spans('provider.turn').length);
-  assert.equal(new Set([...spans('provider.turn'), ...spans('bash.run'), ...spans('eval.run')].map(record => record.run_id)).size, 1);
+  assert.equal(new Set([...spans('provider.turn'), ...spans('bash.run')].map(record => record.run_id)).size, 1);
 });
 
 test('PH-02 user extensions override Pilcrow presentation on startup and after reload', pty, async t => {
@@ -275,16 +283,18 @@ test('PH-02 user extensions override Pilcrow presentation on startup and after r
   const before = await readFile(settings);
   await writeFile(extension, `export default pi => {
     const row = value => ({ invalidate() {}, render() { return [value]; } });
+    pi.registerTool({name:"extra",label:"Extra",description:"Fixture",parameters:{type:"object"},execute:async()=>({content:[]})});
     let phase;
     pi.on('session_start', async (event, ctx) => {
       // Let the first native frame paint before testing cancellation by replacement.
       if (event.reason === 'startup') await new Promise(resolve => setTimeout(resolve, 150));
       phase = event.reason.toUpperCase();
+      pi.setActiveTools([...pi.getActiveTools(), "extra", "read"]);
       ctx.ui.setHeader(() => row('USER_HEADER_' + phase));
       ctx.ui.setWorkingIndicator({ frames: phase === 'RELOAD' ? [] : ['USER_INDICATOR_' + phase] });
     });
     pi.registerToolRenderer((name, next) => {
-      if (name !== 'bash' && name !== 'codemode') return next();
+      if (name !== 'bash') return next();
       // Deliberately delegate the result slot but own the call slot.
       return { ...next(), renderCall: () => row('USER_' + name.toUpperCase() + '_' + phase) };
     });
@@ -293,7 +303,7 @@ test('PH-02 user extensions override Pilcrow presentation on startup and after r
     f.script(async () => {
       await new Promise(resolve => setTimeout(resolve, 480));
       return toolCall('user_bash_' + phase, 'bash', { command: 'printf USER_BASH_RESULT' });
-    }, toolCall('user_cell_' + phase, 'codemode', { language: 'js', code: 'print("USER_CELL_RESULT");' }), text('DONE_' + phase));
+    }, text('DONE_' + phase));
   }
   const args = ['--tui-mode', 'regular', '--no-approve', '-e', extension, '--session-dir', f.sessionDir, '--session', f.session];
   const raw = await runTui(f, args, setup + String.raw`
@@ -317,24 +327,21 @@ send -- "Final prompt\r"
 see "DONE_NEW"
 drain 1
 quit
-`, { PILCROW_DIAGNOSTICS: '1' }, 9);
+`, { PILCROW_DIAGNOSTICS: '1' }, 6);
   const [header, first, reloadTransition, reloaded, newTransition, fresh] = raw.split(/CHECK_FIRST|CHECK_BEFORE_RELOAD|CHECK_RELOAD|CHECK_BEFORE_NEW|CHECK_NEW/);
+  assert.ok(f.requests.every(r => JSON.stringify(r.tools?.map(x => x.function.name)) === '["bash"]'));
   assert.match(header, /USER_HEADER_STARTUP/);
   assert.match(first, /USER_INDICATOR_STARTUP/);
   assert.match(first, /USER_BASH_STARTUP/);
-  assert.match(first, /USER_CODEMODE_STARTUP/);
   assert.match(first, /USER_BASH_RESULT/);
-  assert.match(first, /USER_CELL_RESULT/);
   assert.match(reloadTransition, /USER_HEADER_RELOAD/);
   assert.match(reloaded, /USER_BASH_RELOAD/);
-  assert.match(reloaded, /USER_CODEMODE_RELOAD/);
   assert.match(reloaded, /Working/);
   assert.doesNotMatch(reloaded, /USER_INDICATOR_RELOAD|▪/);
   assert.match(newTransition, /USER_HEADER_NEW/);
   assert.match(fresh, /USER_INDICATOR_NEW/);
   assert.match(fresh, /USER_BASH_NEW/);
-  assert.match(fresh, /USER_CODEMODE_NEW/);
-  assert.deepEqual([first, reloaded, fresh].map(part => plain(part).match(/.{0,30}(?:███████████|▪{5}|codemode  \[JS\]).{0,30}/g)), [null, null, null]);
+  assert.deepEqual([first, reloaded, fresh].map(part => plain(part).match(/.{0,30}(?:███████████|▪{5}).{0,30}/g)), [null, null, null]);
   assert.ok([first, reloaded, fresh].every(part => !plain(part).includes(bashPromptPrefix)));
   // Pi may briefly restore its built-in header while rebinding; it must stay static.
   const base = ['2;170;99;31', '2;201;130;43', '2;230;162;60', '2;251;200;100', '2;255;232;171',
@@ -382,7 +389,7 @@ test('PH-04 sends progress instructions only in the interactive terminal', { ski
   const f = await fixture(t);
   const checkPrompt = (request: WireRequest, interactive: boolean) => {
     const system = request.messages.filter(m => m.role === 'system' || m.role === 'developer').map(m => String(m.content)).join(' ');
-    const authored = system.match(/You are Pilcrow\.[\s\S]*?where to find any artifacts\./)?.[0];
+    const authored = system.match(/^You are Pilcrow\b[\s\S]*?where to find any artifacts\./)?.[0];
     assert.ok(authored && authored.trim().split(/\s+/).length <= 200, system);
     assert.match(authored, /When done, reply without a tool call: report the result and where to find any artifacts\./);
     assert.equal(authored.includes('Before your first tool call'), interactive);
@@ -422,11 +429,11 @@ test('PH-04 sends progress instructions only in the interactive terminal', { ski
 
 
 test('PH-25 shows a terminal notice only for an accepted rewrite', { skip: !hasExpect && 'requires expect for a PTY' }, async t => {
-  const edit = 'const fs=await import("node:fs/promises"); const p=await context_path(); const x=JSON.parse(await fs.readFile(p,"utf8")); '
+  const edit = 'const fs=await import("node:fs/promises"); const x=JSON.parse(await fs.readFile(p,"utf8")); '
     + 'x.messages=[{role:"user",content:[{type:"text",text:"REPLACEMENT_TEXT"}]}]; await fs.writeFile(p,JSON.stringify(x));';
   for (const kind of ['accepted','invalid','rejected'] as const) {
     const f = await fixture(t);
-    f.script(toolCall('notice-edit','codemode',{language:'js',code:kind==='invalid' ? edit+'await fs.writeFile(p,"INVALID");' : edit}));
+    f.script(bashEdit('notice-edit', kind==='invalid' ? edit+'await fs.writeFile(p,"INVALID");' : edit));
     if (kind==='rejected') f.script(providerError('invalid_message','invalid_message: conversation history is invalid'));
     f.script(text('RESUME_FIXTURE_READY'));
     const out = await runTui(f, ['--no-approve','--session-dir',f.sessionDir,'--session',f.session,'--','ORIGINAL_ON_SCREEN'],
@@ -444,7 +451,7 @@ test('PH-25 shows a terminal notice only for an accepted rewrite', { skip: !hasE
     assert.equal(disk.includes('"text":"REPLACEMENT_TEXT"'),kind==='accepted');
   }
   const headless = await fixture(t);
-  headless.script(toolCall('quiet-edit','codemode',{language:'js',code:edit}),text('HEADLESS_OK'));
+  headless.script(bashEdit('quiet-edit', edit),text('HEADLESS_OK'));
   const run = await headless.run('HEADLESS');
   assert.equal(run.code,0,run.stderr);
   assert.doesNotMatch(run.stdout + run.stderr,/Context edited\./);

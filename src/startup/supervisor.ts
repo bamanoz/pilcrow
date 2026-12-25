@@ -57,7 +57,7 @@ export async function supervise(entry: string, args: string[], resumeArgs: strin
   let launch = { args, cwd: process.cwd() };
   for (;;) {
     const finish = diagnostics.start('supervisor.run');
-    const child = spawn(process.execPath, runtimeArgs(entry, [...launch.args, marker, id], 'supervisor'), {
+    const child = spawn(process.execPath, runtimeArgs(entry, [...launch.args, marker, id]), {
       cwd: launch.cwd, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     });
     let next: RestartTarget | undefined;

@@ -4,7 +4,7 @@ import type { Diagnostics, Finish } from '../diagnostics.js';
 import { TranscriptSession } from './session.js';
 import { InvalidTranscript, materializeTranscript, TranscriptSnapshot, type TranscriptFile, type TranscriptRevision } from './snapshot.js';
 
-type Lease = { file: TranscriptFile; finish: Finish; nestedFailed: boolean };
+type Lease = { file: TranscriptFile; finish: Finish; completed: boolean; signal?: AbortSignal };
 type Candidate = { revision: TranscriptRevision; finish: Finish };
 type Request = { anchor: string; snapshot: TranscriptSnapshot };
 const conflictNotice = '[pilcrow transcript] Conflicting edits in one tool batch; no edit was accepted. If you retry, use one editing invocation.';
@@ -20,8 +20,7 @@ export class TranscriptCoordinator implements TranscriptAccess {
   #status?: number;
   #refreshContext?: () => void;
   #notifyAccepted?: () => void;
-  #roots = new Map<string, 'bash' | 'codemode'>();
-  #parents = new Map<string, string>();
+  #roots = new Set<string>();
   #files = new Map<string, Lease>();
   #candidates = new Map<string, Candidate>();
 
@@ -33,23 +32,26 @@ export class TranscriptCoordinator implements TranscriptAccess {
     return notice;
   }
 
-  async path(id: string, route: 'bash' | 'codemode', signal?: AbortSignal): Promise<string | undefined> {
+  async path(id: string, signal?: AbortSignal): Promise<string | undefined> {
     if (signal?.aborted) return;
-    const parent = this.#parents.get(id);
-    if (parent) return this.#files.get(parent)?.file.path;
-    if (this.#roots.get(id) !== route || !this.#request) return;
+    if (!this.#roots.has(id) || !this.#request) return;
     if (this.#files.has(id)) return this.#files.get(id)?.file.path;
     const finish = this.diagnostics.start('context.edit');
     try {
       const file = await materializeTranscript(this.#request.snapshot);
-      if (signal?.aborted || this.#roots.get(id) !== route) {
+      if (signal?.aborted || !this.#roots.has(id)) {
         await file.close();
         finish('aborted', 'parent_failed');
         return;
       }
-      this.#files.set(id, { file, finish, nestedFailed: false });
+      this.#files.set(id, { file, finish, completed: false, signal });
       return file.path;
     } catch { finish('denied', 'invalid_manifest'); }
+  }
+
+  complete(id: string): void {
+    const lease = this.#files.get(id);
+    if (lease) lease.completed = true;
   }
 
   install(pi: ExtensionAPI): void {
@@ -57,25 +59,17 @@ export class TranscriptCoordinator implements TranscriptAccess {
       this.#notifyAccepted = ctx.hasUI ? () => ctx.ui.notify('Context edited.', 'info') : undefined;
     });
     pi.on('tool_call', ({ toolCallId, toolName, parentToolCallId }) => {
-      if (toolName !== 'bash' && toolName !== 'codemode') return;
-      if (!parentToolCallId) this.#roots.set(toolCallId, toolName);
-      else if (toolName === 'bash' && this.#roots.get(parentToolCallId) === 'codemode') this.#parents.set(toolCallId, parentToolCallId);
+      if (toolName === 'bash' && !parentToolCallId) this.#roots.add(toolCallId);
     });
-    pi.on('tool_result', async ({ parentToolCallId, toolCallId, isError, content }, ctx) => {
-      if (parentToolCallId) {
-        if (this.#parents.delete(toolCallId) && isError) {
-          const lease = this.#files.get(parentToolCallId);
-          if (lease) lease.nestedFailed = true;
-        }
-        return;
-      }
+    pi.on('tool_result', async ({ parentToolCallId, toolCallId, content }, ctx) => {
+      if (parentToolCallId) return;
       this.#roots.delete(toolCallId);
       const lease = this.#files.get(toolCallId);
       if (!lease) return;
       this.#files.delete(toolCallId);
       try {
-        if (ctx.signal?.aborted || isError || lease.nestedFailed) {
-          lease.finish(ctx.signal?.aborted ? 'aborted' : 'denied', 'parent_failed');
+        if (ctx.signal?.aborted || lease.signal?.aborted || !lease.completed) {
+          lease.finish(ctx.signal?.aborted || lease.signal?.aborted ? 'aborted' : 'denied', 'parent_failed');
         } else {
           const revision = await lease.file.read();
           if (revision) this.#candidates.set(toolCallId, { revision, finish: lease.finish });
@@ -185,7 +179,7 @@ export class TranscriptCoordinator implements TranscriptAccess {
     const request = this.#request;
     const edits: Candidate[] = [];
     for (const [id, edit] of this.#candidates) {
-      if (results.find(result => result.toolCallId === id)?.isError === false) edits.push(edit);
+      if (results.some(result => result.toolCallId === id)) edits.push(edit);
       else edit.finish('denied', 'parent_failed');
     }
     this.#candidates.clear();
@@ -204,7 +198,7 @@ export class TranscriptCoordinator implements TranscriptAccess {
     const files = [...this.#files.values()];
     for (const edit of this.#candidates.values()) edit.finish('aborted', 'shutdown');
     this.#candidates.clear();
-    this.#files.clear(); this.#roots.clear(); this.#parents.clear(); this.#request = undefined;
+    this.#files.clear(); this.#roots.clear(); this.#request = undefined;
     await Promise.all(files.map(async ({ file, finish }) => { finish('aborted', 'shutdown'); await file.close().catch(() => undefined); }));
   }
 }

@@ -8,14 +8,8 @@ Pilcrow MUST provide a compiled standalone installation with its Bun runtime and
 #### Scenario: An extracted build runs on its target without a separately installed runtime
 
 - **WHEN** a user extracts the archive into a fresh directory, including a path with spaces, on a qualified target and launches `pc` directly with no external Bun, Node, npm, Pi or OMP available to the process
-- **THEN** both version flags report the release version, native help works, and an isolated session completes a scripted-provider turn using Bash and JavaScript Codemode and can reopen its native session under the selected profile
+- **THEN** both version flags report the release version, native help works, and an isolated session completes a scripted-provider turn using stateful Bash and can reopen its native session under the selected profile
 - **AND** the core runtime does not download additional files or require a global install; existing user profile files are not moved or overwritten as a condition of starting.
-
-<!-- focused-spec:id=PH-33.standalone-python -->
-#### Scenario: Python remains optional in a standalone installation
-
-- **WHEN** a standalone user invokes Python Codemode with no configured or discoverable interpreter
-- **THEN** only the Python call fails with an actionable message, and the same session can continue with Bash and JavaScript Codemode.
 
 ### Requirement: PH-34 · Standalone release qualification
 

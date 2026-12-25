@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import test, { type TestContext } from 'node:test';
-import { fixture, evalCell, text, toolCall } from './fixture-provider.js';
+import { fixture, text, toolCall } from './fixture-provider.js';
 
 const archive = process.env.PILCROW_STANDALONE_ARCHIVE;
 const targets: Record<string, string> = { 'darwin-arm64': 'darwin-arm64', 'linux-arm64': 'linux-arm64-gnu' };
@@ -43,7 +43,6 @@ async function candidate(t: TestContext, hidePython = false) {
   return { app, build, canary, install };
 }
 const bash = (id: string, value: string) => toolCall(id, 'bash', { command: `printf ${value}` });
-const py = (id: string) => toolCall(id, 'codemode', { language: 'py', code: 'print(6 * 7)' });
 type App = Awaited<ReturnType<typeof fixture>>;
 const result = (app: App, id: string): string | undefined => {
   const message = app.requests.flatMap(r => r.messages).find(m => m.role === 'tool' && m.tool_call_id === id);
@@ -82,17 +81,17 @@ test('PH-33 extracted standalone runs a retained session without external runtim
   const help = await app.command(['--help']);
   assert.equal(help.code, 0, help.stderr);
   assert.match(help.stdout, /^pc - Pilcrow\b/m);
-  for (const args of [['__pilcrow_worker_v1', 'eval'], ['__pilcrow_supervised_v1', '00000000-0000-0000-0000-000000000000']]) {
+  for (const args of [['__pilcrow_supervised_v1', '00000000-0000-0000-0000-000000000000']]) {
     const denied = await app.command(args);
     assert.equal(denied.code, 1, denied.stderr);
-    assert.match(denied.stderr, /Invalid internal (worker|supervisor) invocation/);
+    assert.match(denied.stderr, /Invalid internal supervisor invocation/);
   }
-  app.script(bash('bash', 'STANDALONE_BASH'), evalCell('js', 'print(["bun","node","npm","pi","omp"].map(name => Bun.which(name))); print(6 * 7)'),
+  app.script(toolCall('bash', 'bash', { command: 'value=42; printf STANDALONE_BASH' }), toolCall('next', 'bash', { command: 'printf "%s" "$value"' }),
     text('ORIGINAL_ANSWER'), text('REOPEN_ANSWER'), text('PRINT_ANSWER'), text('RPC_ANSWER'));
   const initial = await app.run('ORIGINAL_PROMPT');
   assert.equal(initial.code, 0, initial.stderr);
   assert.equal(result(app, 'bash'), 'STANDALONE_BASH');
-  assert.match(result(app, 'js') ?? '', /null,\s*null,\s*null,\s*null,\s*null[\s\S]*42/);
+  assert.equal(result(app, 'next'), '42');
   const reopened = await app.run('REOPEN_PROMPT');
   assert.equal(reopened.code, 0, reopened.stderr);
   assert.match(JSON.stringify(app.requests.at(-1)), /ORIGINAL_PROMPT[\s\S]*ORIGINAL_ANSWER[\s\S]*REOPEN_PROMPT/);
@@ -103,23 +102,4 @@ test('PH-33 extracted standalone runs a retained session without external runtim
   assert.equal(app.requests.length, 6);
   assert.match(JSON.stringify(app.requests.at(-1)), /RPC_PROMPT/);
   assert.equal(await readFile(canary, 'utf8'), 'original profile data\n');
-});
-
-test('PH-33 missing Python does not disable standalone Bash and JS', { skip: absent }, async t => {
-  const { app } = await candidate(t, true);
-  app.script(py('missing-py'), bash('bash-after-py', 'STILL_BASH'), evalCell('js-after-py', 'print(6 * 7)'), text('CONTINUED'));
-  const run = await app.run('Use all three tools.');
-  assert.equal(run.code, 0, run.stderr);
-  assert.match(result(app, 'missing-py') ?? '', /Python unavailable: provide Python 3\.9\+/);
-  assert.ok(run.events.some(e => e.type === 'tool_execution_end' && e.toolCallId === 'missing-py' && e.isError));
-  assert.equal(result(app, 'bash-after-py'), 'STILL_BASH');
-  assert.equal(result(app, 'js-after-py')?.trim(), '42');
-  const python = process.env.PILCROW_STANDALONE_PYTHON_DIR;
-  if (python) {
-    const positive = (await candidate(t)).app;
-    positive.script(py('available-py'), text('PYTHON_WORKS'));
-    const run = await positive.run('Explicit interpreter; same archive.', [], { env: { PATH: resolve(python) } });
-    assert.equal(run.code, 0, run.stderr);
-    assert.equal(result(positive, 'available-py')?.trim(), '42');
-  }
 });

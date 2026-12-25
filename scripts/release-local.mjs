@@ -194,7 +194,7 @@ export async function release(argv, { freeBytes = spaceAt, host = platform(),
         if (reported.out !== version + '\n' || reported.err) refuse('installed_identity', 'Installed pc version did not match the artifact.');
       }
       if (!/^pc - Pilcrow\b/m.test((await cmd(installed, ['--help'])).out)) refuse('installed_help', 'Installed pc did not expose native help.');
-      const { out } = await run('node', ['--test', '--test-reporter=tap', '--test-name-pattern=^release installed pc runs Bash and Eval$', 'dist/test/cli.test.js'], source,
+      const { out } = await run('node', ['--test', '--test-reporter=tap', '--test-name-pattern=^release installed pc runs stateful Bash$', 'dist/test/cli.test.js'], source,
         { ...env, PILCROW_BIN: installed, PILCROW_RELEASE_SMOKE: '1' });
       if (!/^# pass 1$/m.test(out) || !/^# skipped 0$/m.test(out)) refuse('installed_smoke', 'The exact installed smoke test did not pass.');
     };

@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { fixture, text, toolCall } from './fixture-provider.js';
+import { bashEdit, fixture, text } from './fixture-provider.js';
 
 const supported = ['darwin', 'linux'].includes(process.platform);
 const cleanPlatform = { skip: !supported && 'requires verifiable process scope' };
@@ -41,11 +41,11 @@ test('PH-25 reaps a killed edit without touching a live session or native histor
   async function begin(f: typeof killed) {
     const marker = join(f.root, 'opened');
     const proceed = join(f.root, 'continue');
-    const code = 'const fs=await import("node:fs/promises"); const p=await context_path(); const x=JSON.parse(await fs.readFile(p,"utf8")); '
+    const code = 'const fs=await import("node:fs/promises"); const x=JSON.parse(await fs.readFile(p,"utf8")); '
       + 'x.messages=[{role:"user",content:[{type:"text",text:"UNACCEPTED_DRAFT"}]}]; await fs.writeFile(p,JSON.stringify(x)); '
       + 'await fs.writeFile('+JSON.stringify(marker)+',p); for(let i=0;i<350;i++){if(await fs.access('+JSON.stringify(proceed)
       + ').then(()=>true,()=>false))break; await new Promise(resolve=>setTimeout(resolve,25));}';
-    f.script(toolCall('probe-edit', 'codemode', { language: 'js', code }));
+    f.script(bashEdit('probe-edit', code));
     const job = run(f,'INTERRUPTED_PROMPT');
     return { ...job, path: await probe(marker), proceed };
   }

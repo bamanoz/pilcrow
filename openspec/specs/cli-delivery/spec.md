@@ -5,25 +5,6 @@ Install and run Pilcrow as a Pi terminal application from a verified local tarba
 
 ## Requirements
 
-### Requirement: PH-01 · Local install
-Local installation MUST supply one pc executable using Bun as its only supported agent runtime.
-
-#### Scenario: Local install contract
-- **WHEN** the applicable conditions below arise
-- **THEN** the following behavior applies:
-
-Given a local npm tarball, Bun ≥1.4.4 and an installer (Bun or npm) with optional dependencies enabled, installation selects the matching prebuilt OMP addon and exposes exactly one executable, `pc`. Running pc uses Bun and does not require Node, a separate `pi` or `omp` executable, or a runtime-dependent backend. An explicit Node launch of the JS entry fails with a Bun-required message before loading the agent. The intended platform matrix remains macOS, Linux and Windows on x64 and arm64; the 0.4.0 verified release targets are macOS and Linux arm64 only. Do not promote a release with unverified support claims. Missing or unsupported runtime/addon failures are actionable when the launcher can run; an absent Bun executable is an interpreter prerequisite, not a fallback. Python 3.9+ remains optional and checked only on demand; missing Python fails that cell without disabling Bash or JavaScript.
-
-<!-- focused-spec:id=PH-01.cli-help -->
-#### Scenario: Top-level help names the executable pc
-- **WHEN** pc receives --help
-- **THEN** the native help is presented under pc, including Pi’s profile override
-
-<!-- focused-spec:id=PH-01.optional-python -->
-#### Scenario: Missing Python leaves JavaScript and Bash usable
-- **WHEN** the Python interpreter cannot be started
-- **THEN** the Python cell reports an actionable error and JavaScript and Bash still run
-
 ### Requirement: PH-02 · Pi TUI with Pilcrow startup mark
 The terminal UI MUST retain native Pi interaction while showing Pilcrow branding with its bundled themes.
 
@@ -49,14 +30,14 @@ Given the installed command in a PTY and a configured provider, the Pi TUI shows
 - **THEN** the native working row shows a fixed-width gold cell sweep in truecolor (a static mark in indexed color) and the existing status text; the animation ends when that row ends and does not replace Pi's retry or compaction indicator
 
 <!-- focused-spec:id=PH-02.tool-presentation -->
-#### Scenario: Pilcrow tools use distinct terminal and editor layouts
-- **WHEN** either bundled Pilcrow theme is active and the default interactive renderers show Pilcrow model Bash and Codemode calls
-- **THEN** Bash shows the theme-matched terminal surface and cwd prompt, and Codemode shows the read-only editor pane; each has a readable final outcome, and native expansion preserves Bash output and Codemode source and output. Nested activity remains in metadata; other tools retain their native layout and expansion. Transcript execution data and model-facing results are unchanged
+#### Scenario: Stock Bash uses a terminal layout
+- **WHEN** either bundled Pilcrow theme is active and the default interactive renderers show Pilcrow model Bash calls
+- **THEN** Bash shows the theme-matched terminal surface, cwd prompt and a readable final outcome. Native expansion preserves Bash output. Transcript execution data and model-facing results are unchanged
 
 <!-- focused-spec:id=PH-02.user-presentation -->
 #### Scenario: User extensions take precedence over Pilcrow presentation defaults
-- **WHEN** a bundled Pilcrow theme is active and at startup or after reload a user extension installs a header, working indicator or Bash and Codemode renderer
-- **THEN** its selected presentation replaces the corresponding Pilcrow default; Pilcrow does not resume a replaced header's animation, reapply its indicator, or impose the specialized Bash or Codemode layout over the extension's selection. Before extensions bind Pi may display the built-in header. User theme, keybindings and display settings are not changed
+- **WHEN** a bundled Pilcrow theme is active and at startup or after reload a user extension installs a header, working indicator or Bash renderer
+- **THEN** its selected presentation replaces the corresponding Pilcrow default; Pilcrow does not resume a replaced header's animation, reapply its indicator, or impose the specialized Bash layout over the extension's selection. Before extensions bind Pi may display the built-in header. User theme, keybindings and display settings are not changed
 
 <!-- focused-spec:id=PH-02.resume-hint -->
 #### Scenario: The quit hint reopens the same session through pc
@@ -194,7 +175,7 @@ Pilcrow MUST use one Bun build and runtime while preserving its documented Pi-fa
 #### Scenario: The Bun build preserves the installed CLI interfaces
 - **WHEN** the Bun-built tarball is installed and exercised in isolated profiles against a scripted provider
 - **THEN** version/help, native management, RPC events and replacement, and PTY startup/resume obey the existing contracts; ordinary extension writes remain on stderr in text, JSON and RPC modes
-- **AND** Bash, both Codemode languages, MCP permissions, writable transcript adoption and stock Pi reopen keep their existing outcomes without a Node executable on the target PATH unless the fixture or a user-selected integration explicitly requires Node
+- **AND** Bash, MCP permissions, writable transcript adoption and stock Pi reopen keep their existing outcomes without a Node executable on the target PATH unless the fixture or a user-selected integration explicitly requires Node
 
 <!-- focused-spec:id=PH-28.bun-network -->
 #### Scenario: The Bun CLI respects the Pi HTTP settings
@@ -226,7 +207,7 @@ Interactive pc MUST offer a Pilcrow light/dark theme while preserving Pi's nativ
 <!-- focused-spec:id=PH-31.unified-presentation -->
 #### Scenario: One theme controls the complete Polished Gold treatment
 - **WHEN** pc starts with or switches into or out of a bundled Pilcrow variant
-- **THEN** the complete Polished Gold treatment follows that choice: the unchanged startup glyph and its one-shot sweep, native working-row gold frames, the distinct Bash terminal and Codemode editor presentations, input border and Markdown emphasis belong to the pair. Other themes show the native Pi header, including its native mark or wordmark where applicable, and use the native working indicator and existing default Bash and Codemode renderers, including the native-theme activity view. Quiet startup and custom headers remain authoritative under either choice. Only the initial built-in mark can animate; switching does not start another sweep. User presentation overrides remain authoritative and execution and message contents are unchanged.
+- **THEN** the complete Polished Gold treatment follows that choice: the unchanged startup glyph and its one-shot sweep, native working-row gold frames, the Bash terminal presentation, input border and Markdown emphasis belong to the pair. Other themes show the native Pi header, including its native mark or wordmark where applicable, and use the native working indicator and existing default Bash renderer. Quiet startup and custom headers remain authoritative under either choice. Only the initial built-in mark can animate; switching does not start another sweep. User presentation overrides remain authoritative and execution and message contents are unchanged.
 
 <!-- focused-spec:id=PH-31.explicit-theme -->
 #### Scenario: Explicit preferences and discovery policy retain priority
@@ -238,13 +219,31 @@ Interactive pc MUST offer a Pilcrow light/dark theme while preserving Pi's nativ
 - **WHEN** initial interactive theme availability is resolved with Pilcrow diagnostics opted in
 - **THEN** stderr reports the default, override, disabled, or unavailable branch through a correlated outcome span, count, duration and completion log without theme names, paths, settings, or chat contents; a failed bundled registration cannot prevent the normal native fallback, and without opt-in or in noninteractive mode this operation is silent
 
-### Requirement: PH-32 · Tool row presentation in the bundled Pilcrow themes
-Interactive pc MUST distinguish ordinary tool calls, model Bash commands and Codemode cells by their presentation without changing execution or results.
+### Requirement: PH-39 · Native cache warming policy
 
-<!-- focused-spec:id=PH-32.native-tool-title -->
-#### Scenario: Native tool headers use unadorned orange names
-- **WHEN** a tool without a specialized Pilcrow presentation uses Pi's built-in or fallback call header under either bundled Pilcrow theme
-- **THEN** the name is bold and uses the theme's orange accent without a Pilcrow-added leading bar; native arguments, output and expansion remain intact, other themes retain their colors, and custom renderer layout remains authoritative
+`pc` MUST honor the selected profile’s native Pi `cacheWarming` setting and defer to Pi’s default when the setting is absent. Pilcrow MUST NOT force a cache warming mode or alter normal prompt caching as part of this policy.
+
+<!-- focused-spec:id=PH-39.native-cache-mode -->
+#### Scenario: A working session reports the effective Pi cache warming mode
+- **WHEN** `pc` starts with `cacheWarming` set to `off` or `streaming`, or the setting is absent from the selected profile
+- **THEN** Pi’s session status reports `off`, `streaming`, or the pinned Pi default (`idle` in 1.10.0), respectively
+
+### Requirement: PH-01 · Bash-only local install
+Local installation MUST supply one pc executable using Bun as its only supported agent runtime.
+
+#### Scenario: Local install contract
+- **WHEN** the applicable conditions below arise
+- **THEN** the following behavior applies:
+
+Given a local npm tarball, Bun ≥1.4.4 and an installer (Bun or npm) with optional dependencies enabled, installation selects the matching prebuilt OMP addon and exposes exactly one executable, `pc`. Running pc uses Bun and does not require Node, a separate `pi` or `omp` executable, or a runtime-dependent backend. An explicit Node launch of the JS entry fails with a Bun-required message before loading the agent. The intended platform matrix remains macOS, Linux and Windows on x64 and arm64; the 0.4.0 verified release targets are macOS and Linux arm64 only. Do not promote a release with unverified support claims. Missing or unsupported runtime/addon failures are actionable when the launcher can run; an absent Bun executable is an interpreter prerequisite, not a fallback. Python is not a dependency of the Pilcrow agent runtime.
+
+<!-- focused-spec:id=PH-01.cli-help -->
+#### Scenario: Top-level help names the executable pc
+- **WHEN** pc receives --help
+- **THEN** the native help is presented under pc, including Pi’s profile override
+
+### Requirement: PH-32 · Bash tool row presentation
+Interactive pc MUST render stock model Bash commands without changing execution or results.
 
 <!-- focused-spec:id=PH-32.bash-terminal-row -->
 #### Scenario: Model Bash shows a theme-matched terminal excerpt
@@ -261,31 +260,7 @@ Interactive pc MUST distinguish ordinary tool calls, model Bash commands and Cod
 - **WHEN** the default interactive Bash renderer in either bundled Pilcrow theme receives a visible partial command from Pi
 - **THEN** a one-cell block in the same foreground color as the prompt follows the received text and disappears when arguments finish, execution begins, or the row is no longer live. No fabricated characters, input delays, editor cursor changes or persistent cursor are introduced
 
-<!-- focused-spec:id=PH-32.codemode-cell -->
-#### Scenario: Codemode presents a read-only editor pane
-- **WHEN** the default interactive Codemode renderer is used under either bundled Pilcrow theme
-- **THEN** the syntax-highlighted source uses a muted logical-line gutter (continuations align with the source column and have no line number) and a source status line with the bold orange tool name, language tag and optional title, plus source line count if it fits. Source, result and timing use the same panel background and outer padding; the source status line retains its contrasting background and existing typography. Actual output or cell error appears immediately below the source status line without line numbers, a generated label, a divider or a separate surface; elapsed time and native expansion are preserved. Tool calls are ordinary code, with no generated activity list or per-call UI in compact, expanded, live or reopened views. Syntax colors are independent of outcome, with no red/green accents in the source. The pane adds no editing mode or keybindings.
-
-<!-- focused-spec:id=PH-32.codemode-stream-cursor -->
-#### Scenario: Codemode marks streamed source through a soft wrap
-- **WHEN** visible partial Codemode source arrives under a bundled Pilcrow theme
-- **THEN** a single neutral block caret follows the received text, including onto an unnumbered continuation when it wraps, and disappears when arguments finish, execution begins or the row is no longer live. No fabricated input, extra delay, editable cursor or persisted caret is introduced
-
-<!-- focused-spec:id=PH-32.codemode-completion-footer -->
-#### Scenario: Codemode concludes with a single cell outcome after its output
-- **WHEN** a bundled-theme Codemode cell finishes under the default renderer
-- **THEN** a footer on the same panel background follows any output or error (or the source status line if there is no result text), separated by one blank row with no divider, shows the measured duration if available and one actual cell outcome: Succeeded, Failed, Timed out or Cancelled. The outcome label alone receives the same semantic accent as Bash. There is no final outcome while the cell is running, and a caught nested error does not mark a successful cell as failed
-
 <!-- focused-spec:id=PH-32.presentation-diagnostics -->
 #### Scenario: Owned tool presentation is observable without logging user content
-- **WHEN** an owned model Bash or Codemode row first resolves its renderer with Pilcrow diagnostics opted in
+- **WHEN** an owned model Bash row first resolves its renderer with Pilcrow diagnostics opted in
 - **THEN** a bounded and correlated span, count, duration and completion log distinguish bundled, native and applicable fallback presentation without capturing source, arguments, titles, output, paths or theme names; the observation is silent in noninteractive mode or without opt-in
-
-### Requirement: PH-39 · Native cache warming policy
-
-`pc` MUST honor the selected profile’s native Pi `cacheWarming` setting and defer to Pi’s default when the setting is absent. Pilcrow MUST NOT force a cache warming mode or alter normal prompt caching as part of this policy.
-
-<!-- focused-spec:id=PH-39.native-cache-mode -->
-#### Scenario: A working session reports the effective Pi cache warming mode
-- **WHEN** `pc` starts with `cacheWarming` set to `off` or `streaming`, or the setting is absent from the selected profile
-- **THEN** Pi’s session status reports `off`, `streaming`, or the pinned Pi default (`idle` in 1.10.0), respectively

@@ -19,11 +19,34 @@ test('PH-01 top-level help uses pc and preserves the Pi profile override', async
     assert.match(help, /PI_CODING_AGENT_DIR/);
     assert.doesNotMatch(help, /^  (?:pi|ph|pilcrow) \[options\]/m);
     const toolNames = help.match(/^Built-in Tool Names:\n((?: {2}[^\n]+\n)+)/m)?.[1];
-    assert.deepEqual(toolNames?.trim().split('\n').map(line => line.trim().split(/\s+/)[0]), ['bash', 'codemode']);
-    assert.match(help, /^  pc --no-mcp --tools bash,codemode$/m);
-    assert.match(help, /^  pc --tools bash,codemode,"mcp__radius__\*"$/m);
-    assert.doesNotMatch(help, /Read-only mode|--tools read,|--tools \+codemode/);
+    assert.deepEqual(toolNames?.trim().split('\n').map(line => line.trim().split(/\s+/)[0]), ['bash']);
+    assert.match(help, /^  pc --exclude-tools bash$/m);
+    assert.match(help, /^  pc --tools bash$/m);
+    assert.match(help, /--exclude-tools, -xt <tools>.*repeat to add/);
+    assert.match(help, /Takes precedence over --tools.*Bash, configured tools and MCP tools/);
+    assert.match(help, /^  pc --exclude-tools jig -xt 'mcp__github__\*'$/m);
+    assert.doesNotMatch(help, /Read-only mode|--tools read,|--tools \+codemode|Codemode with only/);
   }
+});
+
+test('PH-47 invalid exclusions fail before the agent starts', async t => {
+  const f = await fixture(t);
+  for (const flags of [
+    ['--exclude-tools'], ['-xt'], ['-xt', ''], ['--exclude-tools', ' , , '],
+    ['--exclude-tools', '--no-mcp'], ['-xt', '--agent-dir', f.agentDir], ['-xt', '--', 'bash'],
+    ['-xt', 'bash', '--exclude-tools', ''],
+  ]) {
+    const run = await f.command([...f.modelArgs, '--mode', 'json', '--no-session', ...flags]);
+    assert.equal(run.code, 1, JSON.stringify(flags));
+    assert.match(run.stderr, /(?:--exclude-tools|-xt) requires a comma-separated list/);
+    assert.equal(run.stdout, '');
+  }
+  f.script(text('POSITIONAL_OK'));
+  const run = await f.run('--exclude-tools');
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(f.requests.length, 1);
+  assert.ok(f.requests[0]?.messages.some(m => m.role === 'user' && (m.content === '--exclude-tools' ||
+    Array.isArray(m.content) && m.content.some(block => block.text === '--exclude-tools'))));
 });
 
 const manifest = async () => JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -94,24 +117,24 @@ test('version diagnoses invalid package identity without leaking the manifest', 
   assertVersionSignals(result.stderr, 'error');
 });
 
-test('release installed pc runs Bash and Eval', async (t) => {
+test('release installed pc runs stateful Bash', async (t) => {
   const f = await fixture(t);
   if (process.env.PILCROW_RELEASE_SMOKE === '1') assert.ok(process.env.PILCROW_BIN, 'must use the installed entry point');
   f.script(
     request => {
-      assert.deepEqual(request.tools?.map(t => t.function.name), ['bash', 'codemode']);
+      assert.deepEqual(request.tools?.map(t => t.function.name), ['bash']);
       return toolCall('release_bash', 'bash', { command: 'pilcrow_release_value=42; printf "bash:%s" "$pilcrow_release_value"' });
     },
     request => {
       assert.match(request.messages.find(m => m.tool_call_id === 'release_bash')?.content as string, /bash:42/);
-      return toolCall('release_eval', 'codemode', { language: 'js', code: 'print(await sh(' + JSON.stringify('printf "eval:%s" "$pilcrow_release_value"') + '))' });
+      return toolCall('release_followup', 'bash', { command: 'printf "next:%s" "$pilcrow_release_value"' });
     },
     request => {
-      assert.match(request.messages.find(m => m.tool_call_id === 'release_eval')?.content as string, /eval:42/);
+      assert.match(request.messages.find(m => m.tool_call_id === 'release_followup')?.content as string, /next:42/);
       return text('release-smoke-ok');
     },
   );
-  const run = await f.run('Verify Bash and Eval.', ['--no-approve', '--no-context-files']);
+  const run = await f.run('Verify stateful Bash.', ['--no-approve', '--no-context-files']);
   assert.equal(run.code, 0, run.stderr);
   assert.equal(f.requests.length, 3);
   assert.ok(run.events.some(event => event.type === 'message_end' && event.message.role === 'assistant' &&

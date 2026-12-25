@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { evalCell, fixture, text, toolCall, type FixtureRun } from './fixture-provider.js';
+import { fixture, text, toolCall, type FixtureRun } from './fixture-provider.js';
 
 const bash = (id: string, command: string, timeout?: number) => toolCall(id, 'bash', { command, timeout });
 function result(run: FixtureRun, id: string, error = false) {
@@ -21,12 +21,12 @@ test('PH-27 in-process Bash strips launch IPC environment', { skip: process.plat
   const inspect = 'printf "%s|%s|%s\n" "${NODE_CHANNEL_FD-unset}" "${NODE_CHANNEL_SERIALIZATION_MODE-unset}" "$RETAINED_CANARY"; ' +
     'node -e '+ JSON.stringify('if (process.env.NODE_CHANNEL_FD || process.env.NODE_CHANNEL_SERIALIZATION_MODE) process.exit(4); console.log("CHILD_OK")') + ' && printf NEXT';
   f.script(bash('direct', inspect + '; export RETAINED_CANARY=mutated'),
-    evalCell('nested', 'print(await sh(' + JSON.stringify(inspect) + '))'),
+    bash('second', inspect),
     bash('slow', 'sleep 2', 0.1), bash('fresh', inspect), text('DONE'));
   const run = await f.run('Check exact launch metadata removal.', [], { env: { PILCROW_DIAGNOSTICS: '1' } });
   assert.equal(run.code, 0, run.stderr);
   assert.equal(result(run, 'direct'), 'unset|unset|legitimate\nCHILD_OK\nNEXT');
-  assert.match(result(run, 'nested')!, /unset\|unset\|mutated\nCHILD_OK\nNEXT/);
+  assert.match(result(run, 'second')!, /unset\|unset\|mutated\nCHILD_OK\nNEXT/);
   assert.match(result(run, 'slow', true)!, /timed out/);
   assert.equal(result(run, 'fresh'), 'unset|unset|legitimate\nCHILD_OK\nNEXT');
   const spans = run.stderr.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
@@ -35,16 +35,14 @@ test('PH-27 in-process Bash strips launch IPC environment', { skip: process.plat
   assert.doesNotMatch(run.stderr, /foreign-probe|legitimate|RETAINED_CANARY/);
 });
 
-test('PH-27 cancellation resets active but not idle Bash', { skip: process.platform === 'win32' }, async t => {
+test('PH-27 ordinary nonzero exits preserve retained state and deadlines reset it', { skip: process.platform === 'win32' }, async t => {
   const f = await fixture(t);
   f.script(bash('seed', 'retained=OK; false'),
-    toolCall('eval-timeout', 'codemode', { language: 'js', code: 'await new Promise(r=>setTimeout(r,5000))', timeout: 0.35 }),
     bash('idle', 'printf "%s" "$retained"'), bash('active', 'sleep 2', 0.1),
     bash('reset', 'printf "%s" "${retained-gone}"'), text('DONE'));
-  const run = await f.run('Observe shell state after Eval and Bash deadlines.');
+  const run = await f.run('Observe shell state after ordinary exit and timeout.');
   assert.equal(run.code, 0, run.stderr);
   result(run, 'seed', true);
-  result(run, 'eval-timeout', true);
   assert.equal(result(run, 'idle'), 'OK');
   result(run, 'active', true);
   assert.equal(result(run, 'reset'), 'gone');
@@ -67,11 +65,11 @@ test('PH-28 the Bun build exposes the installed CLI without Node on PATH', { ski
   assert.equal(mcp.code, 0, mcp.stderr);
   assert.match(mcp.stdout, /pc mcp tools/);
   f.script(bash('bash', 'printf "%s" "${PILCROW_BUN_TEST_DOTENV-clean}"; value=42'),
-    evalCell('eval', 'print(await sh(' + JSON.stringify('printf "%s" "$value"') + '))'), text('DONE'));
+    bash('next', 'printf "%s" "$value"'), text('DONE'));
   const run = await f.run('Check the restricted PATH.', [], opts);
   assert.equal(run.code, 0, run.stderr);
   assert.equal(result(run, 'bash'), 'clean');
-  assert.match(result(run, 'eval')!, /42/);
+  assert.match(result(run, 'next')!, /42/);
 });
 
 

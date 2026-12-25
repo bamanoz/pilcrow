@@ -16,7 +16,7 @@
   <a href="docs/docker.md">Docker</a>
 </p>
 
-Pilcrow is a terminal coding agent built on [Pi](https://pi.dev/). It uses Pi’s terminal UI, profiles, and session format, and lets the model revise its conversation history without overwriting the original messages. By default, the model has two tools: Bash and Codemode.
+Pilcrow is a terminal coding agent built on [Pi](https://pi.dev/). It uses Pi’s terminal UI, profiles, and session format, and lets the model revise its conversation history without overwriting the original messages. The model has one tool by default: stateful Bash.
 
 ## Quickstart
 
@@ -53,7 +53,7 @@ By default, `pc` uses the same Pi profile as `pi` (`~/.pi/agent/`), including yo
 
 - **Optional dependencies:** Keep them enabled for the native Bash addon.
 - **Standalone archives:** macOS arm64, Linux arm64 (glibc), and Windows x64.
-- **Runtime:** Bun runs the agent. Python 3.9+ is only needed for Python cells. No separate install of Pi or Oh My Pi is required.
+- **Runtime:** Bun runs the agent. No separate install of Pi or Oh My Pi is required.
 
 </details>
 
@@ -61,15 +61,15 @@ Prefer a container? [Run Pilcrow from Docker Hub](docs/docker.md) on Linux arm64
 
 ## What changes from Pi
 
-**The model can revise its conversation history.** Through Bash or Codemode, it can replace, reorder, or summarize earlier messages. Accepted edits change what the model sees next, not what’s already on screen. The original history remains available in the session tree, and Pi’s automatic compaction still runs. After exiting `pc`, you can [reopen the edited branch in stock Pi 1.10.0](docs/usage.md#context-and-diagnostics) using the same profile and session file.
+**The model can revise its conversation history.** Through stock Bash, it can replace, reorder, or summarize earlier messages. Accepted edits change what the model sees next, not what’s already on screen. The original history remains available in the session tree, and Pi’s automatic compaction still runs. After exiting `pc`, you can [reopen the edited branch in stock Pi 1.10.0](docs/usage.md#context-and-diagnostics) using the same profile and session file.
 
-**Bash and Codemode share a shell.** Bash calls and `sh()` inside Codemode share variables, aliases, and functions for the life of the shell. Codemode runs JavaScript and Python, each with its own bindings across cells. Its tool row shows code and output; press `Ctrl+O` to expand it with Pi’s default keybindings. Standard Pi themes also show nested tool activity.
+**Bash retains shell state.** Variables, aliases, and functions carry over between calls. A timeout or cancellation resets the shell.
 
-**Codemode can discover tools on demand.** Use `api()` inside a cell to discover permitted Pi extension and MCP tools. Pi’s `defaultTools` still controls which tools start active. In [Codemode’s `only` mode](docs/usage.md#bash-and-codemode), tools callable from a cell aren’t offered directly to the model. The shell and code execution runtimes come from [Oh My Pi](https://github.com/can1357/oh-my-pi).
+**Bash can call permitted MCP tools.** Use `pc mcp tools` and `pc mcp call` inside stock Bash. A trusted Pi extension can replace Bash, and Pi’s tool settings can disable it. Other tools are never offered directly to the model.
 
 Pilcrow uses Pi’s skill and extension discovery. Some extensions that override the model prompt, provider requests, tools, or compaction [may not be compatible](docs/usage.md#skills-extensions-and-mcp).
 
-> **Not a sandbox.** Bash, Codemode, and extensions run with your local permissions. Only run Pilcrow in workspaces you trust and enable extensions and MCP servers you trust.
+> **Not a sandbox.** Bash and extensions run with your local permissions. Only run Pilcrow in workspaces you trust and enable extensions and MCP servers you trust.
 
 ## A few useful commands
 

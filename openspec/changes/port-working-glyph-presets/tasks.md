@@ -1,0 +1,2 @@
+- [x] Port only the working-row glyph mapping and document it.
+- [x] Verify native and Polished Gold PTY output, indexed behavior, defaults and headless isolation.

@@ -1,0 +1,3 @@
+- [x] Normalize CLI exclusion lists and errors without changing Pi matching or tool eligibility.
+- [x] Preserve the exclusions in the printed quit command and clarify help and usage.
+- [x] Verify the exact PH-47 scenarios, affected Bash routes and owner checks; leave releases and archival out of scope.

@@ -130,7 +130,7 @@ export function toolFooter(theme: Theme, isError: boolean, reason: ToolInterrupt
 
 export type ToolPresentationState = { observedPresentation?: true; fallbackTheme?: Theme };
 
-export function presentTool<T>(interactive: boolean, diagnostics: Diagnostics, tool: 'bash' | 'codemode', theme: Theme,
+export function presentTool<T>(interactive: boolean, diagnostics: Diagnostics, tool: 'bash', theme: Theme,
   state: ToolPresentationState, native: () => T, bundled: () => T): T {
   if (!interactive || state.fallbackTheme === theme) return native();
   const finish = !state.observedPresentation && diagnostics.start('tool.presentation', tool);

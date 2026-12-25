@@ -13,6 +13,7 @@ import { configureNetwork } from './network.js';
 import { runSeparatedPrint, separateConsole, separateOutput } from './output.js';
 import { createDiagnostics } from '../diagnostics.js';
 import { installStartupBrand } from './brand.js';
+import { workingGlyph } from './gold.js';
 import { installPilcrowMarkdown } from './pilcrow-theme.js';
 import { sessionRuntimeFactory } from './session-runtime.js';
 
@@ -41,10 +42,11 @@ async function initialInput(args: Args, cwd: string) {
   return { initialMessage: parts.length ? parts.join('') : undefined, initialImages, messages };
 }
 
-export async function runWorkingSession(argv: string[], supervisor?: AttachedSupervisor): Promise<number | void> {
+export async function runWorkingSession(argv: string[], exclusions: string[], supervisor?: AttachedSupervisor): Promise<number | void> {
   const cwd = process.cwd();
   const { agentDir, args } = resolveProfile(argv, cwd);
   const parsed = parseArgs(args);
+  parsed.excludeTools = exclusions.length ? exclusions : undefined;
   const mode = workingMode(parsed);
   const programResumeToken = takeProgramResumeToken();
   const offline = parsed.offline || enabled(process.env.PI_OFFLINE);
@@ -91,7 +93,7 @@ export async function runWorkingSession(argv: string[], supervisor?: AttachedSup
         initialMessages: input?.messages, verbose: parsed.verbose, tuiMode: parsed.tuiMode, initialThemeSetting: parsed.useTheme,
         startupDiagnostics: diagnostics, programResumeToken, programResumeFlags: parsed.resumeFlags,
         autoTrustOnReloadCwd: parsed.projectTrustOverride === undefined && !hasTrustRequiringProjectResources(manager.getCwd()) ? manager.getCwd() : undefined });
-      installStartupBrand(tui, interactiveDiagnostics!);
+      installStartupBrand(tui, interactiveDiagnostics!, workingGlyph(process.env.PILCROW_TUI_GLYPHS));
       installPilcrowMarkdown(tui);
       if (enabled(process.env.PI_STARTUP_BENCHMARK)) { try { await tui.init(); } finally { tui.stop(); await runtime.dispose(); } }
       else await tui.run();

@@ -3,6 +3,7 @@ import { createServer, request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 import type { Diagnostics } from '../diagnostics.js';
+import { configuredToolHelp, configuredTools, describeConfiguredTool } from './configured-tools.js';
 
 export const mcpPort = 'PILCROW_BASH_MCP_PORT';
 export const mcpToken = 'PILCROW_BASH_MCP_TOKEN';
@@ -14,18 +15,36 @@ const help = '  pc mcp tools <server> [<tool>]       List tools or show one inpu
   'These commands require an active Pilcrow Bash tool invocation.\n';
 const unavailable = 'MCP tool is not available in this Bash invocation.';
 
-type Query = { op: 'tools'; server: string; tool?: string } |
+type McpQuery = { op: 'tools'; server: string; tool?: string } |
   { op: 'call'; server: string; tool: string; args: Record<string, unknown> };
+type ConfiguredQuery = { op: 'list' } | { op: 'describe'; tool: string } |
+  { op: 'call'; tool: string; args: Record<string, unknown> };
+type Query = { kind: 'mcp'; input: McpQuery } | { kind: 'configured'; input: ConfiguredQuery };
+const configuredUnavailable = 'Configured tool is not available in this Bash invocation.';
 type Reply = { ok: true; value: unknown } | { ok: false; error: string };
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const name = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256 && !/[\x00-\x1f\x7f]/.test(v);
-function parseQuery(value: unknown): Query {
+function parseMcpQuery(value: unknown): McpQuery {
   if (!object(value) || !name(value.server)) throw new Error('Invalid MCP request.');
   if (value.op === 'tools' && (value.tool === undefined || name(value.tool)))
     return { op: 'tools', server: value.server, tool: value.tool };
   if (value.op === 'call' && name(value.tool) && object(value.args))
     return { op: 'call', server: value.server, tool: value.tool, args: value.args };
   throw new Error('Invalid MCP request.');
+}
+
+function parseQuery(value: unknown): Query {
+  if (!object(value)) throw new Error('Invalid Bash tool request.');
+  // Existing MCP helpers keep their wire shape and result semantics.
+  if (value.kind !== 'configured') return { kind: 'mcp', input: parseMcpQuery(value) };
+  if (value.op === 'list') return { kind: 'configured', input: { op: 'list' } };
+  if (value.op === 'describe' && name(value.tool)) {
+    return { kind: 'configured', input: { op: 'describe', tool: value.tool } };
+  }
+  if (value.op === 'call' && name(value.tool) && object(value.args)) {
+    return { kind: 'configured', input: { op: 'call', tool: value.tool, args: value.args } };
+  }
+  throw new Error('Invalid Bash tool request.');
 }
 
 function nativeCatalog(pi: ExtensionAPI) {
@@ -61,7 +80,7 @@ async function readJson(input: IncomingMessage, limit: number): Promise<unknown>
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export async function openBashMcp(pi: ExtensionAPI, ctx: ExtensionToolContext, diagnostics: Diagnostics, parent: AbortSignal | undefined) {
+export async function openBashToolBridge(pi: ExtensionAPI, ctx: ExtensionToolContext, diagnostics: Diagnostics, parent: AbortSignal | undefined) {
   const allowed = () => {
     const catalog = new Map(nativeCatalog(pi).map(t => [t.name, t.namespace!.aliases![0]]));
     return ctx.tools.flatMap(t => {
@@ -70,14 +89,37 @@ export async function openBashMcp(pi: ExtensionAPI, ctx: ExtensionToolContext, d
       return [{ server, name: t.label.slice(server.length + 1), tool: t }];
     });
   };
-  if (!allowed().length) return;
   const token = randomBytes(32).toString('hex');
   const credential = Buffer.from('Bearer ' + token);
   const controller = new AbortController();
   const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
   signal.throwIfAborted();
   let pending = 0;
-  async function dispatch(input: Query, signal: AbortSignal): Promise<Reply> {
+  async function dispatchConfigured(input: ConfiguredQuery, signal: AbortSignal): Promise<Reply> {
+    const tools = configuredTools(pi, ctx.tools.map(tool => tool.name));
+    if (input.op === 'list') return { ok: true, value: tools.filter(tool => tool.exposure !== 'deferred').map(describeConfiguredTool) };
+    const match = tools.find(tool => tool.name === input.tool);
+    if (input.op === 'describe') return match
+      ? { ok: true, value: { ...describeConfiguredTool(match), inputSchema: match.parameters } }
+      : { ok: false, error: configuredUnavailable };
+    const finish = diagnostics.start('tool.bash.dispatch');
+    try {
+      signal.throwIfAborted();
+      if (!match) { finish('denied', 'tool_policy'); return { ok: false, error: configuredUnavailable }; }
+      const { result, isError } = await ctx.executeTool(match.name, input.args, { signal });
+      signal.throwIfAborted();
+      finish(isError ? 'error' : 'success');
+      return { ok: true, value: {
+        content: result.content,
+        ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
+        ...(isError ? { isError: true } : {}),
+      } };
+    } catch {
+      finish(signal.aborted ? 'aborted' : 'error', signal.aborted ? 'cancelled' : 'runtime_failure');
+      return { ok: false, error: configuredUnavailable };
+    }
+  }
+  async function dispatchMcp(input: McpQuery, signal: AbortSignal): Promise<Reply> {
     const tools = allowed().filter(t => t.server === input.server);
     const match = input.tool === undefined ? undefined : tools.find(t => t.name === input.tool);
     if (input.op === 'tools') {
@@ -120,12 +162,15 @@ export async function openBashMcp(pi: ExtensionAPI, ctx: ExtensionToolContext, d
     const callTimer = setTimeout(() => client.abort(), helperTimeoutMs);
     void (async () => {
       let reply: Reply;
+      let configured = false;
       try {
         const body = await readJson(req, requestLimit);
         clearTimeout(bodyTimer);
         requestSignal.throwIfAborted();
-        reply = await dispatch(parseQuery(body), requestSignal);
-      } catch { reply = { ok: false, error: 'Invalid, oversized or expired MCP request.' }; }
+        configured = object(body) && body.kind === 'configured';
+        const query = parseQuery(body);
+        reply = await (query.kind === 'mcp' ? dispatchMcp(query.input, requestSignal) : dispatchConfigured(query.input, requestSignal));
+      } catch { reply = { ok: false, error: 'Invalid, oversized or expired ' + (configured ? 'Bash tool' : 'MCP') + ' request.' }; }
       finally {
         clearTimeout(bodyTimer);
         clearTimeout(callTimer);
@@ -133,8 +178,8 @@ export async function openBashMcp(pi: ExtensionAPI, ctx: ExtensionToolContext, d
         pending--;
       }
       if (res.destroyed || signal.aborted) return;
-      let payload = JSON.stringify(client.signal.aborted ? { ok: false, error: 'Bash MCP request timed out.' } : reply);
-      if (Buffer.byteLength(payload) > replyLimit) payload = JSON.stringify({ ok: false, error: 'MCP result exceeds the size limit.' });
+      let payload = JSON.stringify(client.signal.aborted ? { ok: false, error: configured ? 'Bash tool request timed out.' : 'Bash MCP request timed out.' } : reply);
+      if (Buffer.byteLength(payload) > replyLimit) payload = JSON.stringify({ ok: false, error: (configured ? 'Bash tool' : 'MCP') + ' result exceeds the size limit.' });
       res.writeHead(200, { 'Content-Type': 'application/json', Connection: 'close' }).end(payload);
     })().catch(() => res.destroy());
   });
@@ -159,38 +204,66 @@ export async function openBashMcp(pi: ExtensionAPI, ctx: ExtensionToolContext, d
   } catch (error) { close(); throw error; }
 }
 
+export async function bashToolCommand(args: string[]): Promise<number | undefined> {
+  if (args[0] !== 'tool') return;
+  const [op, tool, json] = args.slice(1);
+  if (!op || op === '--help' || op === '-h' || tool === '--help' || tool === '-h') {
+    process.stdout.write(configuredToolHelp);
+    return 0;
+  }
+  return runHelper('configured', () => {
+    if (op === 'list' && args.length === 2) return { kind: 'configured', op };
+    if (op === 'describe' && args.length === 3 && name(tool)) return { kind: 'configured', op, tool };
+    if (op === 'call' && args.length === 4 && name(tool)) return { kind: 'configured', op, tool, args: parseArguments(json!) };
+    throw new Error('Invalid tool command. See pc tool --help.');
+  });
+}
+
+function parseArguments(json: string) {
+  const payload: unknown = JSON.parse(json);
+  if (!object(payload)) throw new Error('Arguments must be a valid JSON object.');
+  return payload;
+}
+
 export async function bashMcpCommand(args: string[]): Promise<number | undefined> {
   if (args[0] !== 'mcp') return;
   const [op, ...rest] = args.slice(1);
   if (op !== 'tools' && op !== 'call') return;
   if (rest[0] === '--help' || rest[0] === '-h') { process.stdout.write(help); return 0; }
-  try {
+  return runHelper('mcp', () => {
     const [server, tool, json] = rest;
     if (op === 'tools' ? rest.length < 1 || rest.length > 2 : rest.length !== 3)
       throw new Error('Usage: pc mcp tools <server> [<tool>] or pc mcp call <server> <tool> <json>.');
+    return parseMcpQuery({ op, server, tool, ...(op === 'call' ? { args: parseArguments(json!) } : {}) });
+  });
+}
+
+async function runHelper(kind: Query['kind'], input: () => unknown): Promise<number> {
+  const mcp = kind === 'mcp';
+  const label = mcp ? 'MCP' : 'Bash tool';
+  const unavailableMessage = mcp ? unavailable : configuredUnavailable;
+  try {
+    const body = JSON.stringify(input());
     const port = Number(process.env[mcpPort]);
     const token = process.env[mcpToken];
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !token || !/^[a-f0-9]{64}$/.test(token))
-      throw new Error('This command requires an active Pilcrow Bash tool invocation with MCP access.');
-    const payload: unknown = op === 'call' ? JSON.parse(json) : undefined;
-    if (op === 'call' && !object(payload)) throw new Error('Arguments must be a valid JSON object.');
-    const input = parseQuery({ op, server, tool, ...(op === 'call' ? { args: payload } : {}) });
-    const body = JSON.stringify(input);
-    if (Buffer.byteLength(body) > requestLimit) throw new Error('MCP arguments exceed the size limit.');
+      throw new Error('This command requires an active Pilcrow Bash tool invocation' + (mcp ? ' with MCP access.' : '.'));
+    if (Buffer.byteLength(body) > requestLimit) throw new Error(label + ' arguments exceed the size limit.');
     const reply = await new Promise<unknown>((resolve, reject) => {
       // An explicit numeric loopback address and Node's direct HTTP client do not discover system proxies.
       const req = request({ host: '127.0.0.1', port, agent: false, method: 'POST', headers: {
         Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body),
       } }, res => {
-        if (res.statusCode !== 200) { res.resume(); reject(new Error(unavailable)); return; }
+        if (res.statusCode !== 200) { res.resume(); reject(new Error(unavailableMessage)); return; }
         void readJson(res, replyLimit).then(resolve, reject);
       });
-      const deadline = setTimeout(() => req.destroy(new Error('Bash MCP request timed out.')), helperTimeoutMs);
+      const timeout = mcp ? 'Bash MCP request timed out.' : 'Bash tool request timed out.';
+      const deadline = setTimeout(() => req.destroy(new Error(timeout)), helperTimeoutMs);
       req.once('close', () => clearTimeout(deadline));
-      req.once('error', error => reject(new Error(error.message === 'Bash MCP request timed out.' ? error.message : unavailable)));
+      req.once('error', error => reject(new Error(error.message === timeout ? error.message : unavailableMessage)));
       req.end(body);
     });
-    if (!object(reply) || reply.ok !== true) throw new Error(object(reply) && typeof reply.error === 'string' ? reply.error : unavailable);
+    if (!object(reply) || reply.ok !== true) throw new Error(object(reply) && typeof reply.error === 'string' ? reply.error : unavailableMessage);
     process.stdout.write(JSON.stringify(reply.value) + '\n');
     return object(reply.value) && reply.value.isError === true ? 1 : 0;
   } catch (error) {
