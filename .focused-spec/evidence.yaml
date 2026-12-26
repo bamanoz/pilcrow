@@ -101,13 +101,13 @@ scopes:
         - "node-test::test/resume.test.ts::PH-02 shows the Pilcrow working indicator only during an active response"
     PH-04.context-agency:
       evidence:
-        - "node-test::test/context-transcript.test.ts::PH-04 leaves context edits optional whenever the route is available"
+        - "node-test::test/context-transcript.test.ts::PH-04 assigns context maintenance and rejected edit recovery only when editing is available"
     PH-04.context-files:
       evidence:
         - "node-test::test/project-context.test.ts::PH-04 forwards Pi-discovered context by default and honors --no-context-files"
     PH-04.interactive-progress:
       evidence:
-        - "node-test::test/resume.test.ts::PH-04 sends progress instructions only in the interactive terminal"
+        - "node-test::test/resume.test.ts::PH-04 adds FreeHand interactive guidance only in the terminal"
     PH-04.task-agency:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-04 gives the agent ownership of its approach"

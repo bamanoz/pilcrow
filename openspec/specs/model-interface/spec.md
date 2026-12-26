@@ -6,13 +6,13 @@ Expose the Freehand-style prompt and callable tools through Pi while keeping the
 ## Requirements
 
 ### Requirement: PH-04 · Minimal prompt
-The provider prompt MUST contain only the Pilcrow instructions and allowed Pi context and metadata.
+The provider prompt MUST contain only the Pilcrow instructions and allowed Pi context and metadata. Use FreeHand’s prompt as the wording baseline, retaining its phrasing and paragraph order wherever they accurately describe Pilcrow and fit the authored budget. Adapt only for Pilcrow’s runtime, workspace authority, and mode-specific behavior.
 
 #### Scenario: Minimal prompt contract
 - **WHEN** the applicable conditions below arise
 - **THEN** the following behavior applies:
 
-Given a new prompt, the model receives at most 200 words of Pilcrow-authored prose explaining autonomy, the retained Bash tool and its conditional MCP discovery route, context editing, the meter and completion by replying without a tool call. The prompt describes transcript editing in system instructions outside the editable conversation, including automatic adoption and preserving the task, constraints, key decisions, evidence, and next steps in a rewrite. It assigns the agent ownership of its approach and directs it to work accurately and efficiently. When editing is available, it leaves context management to the agent and presents editing as optional, without prescribing a cadence. It explains how to use the request-local meter to monitor context. At completion it asks for the result and, when applicable, the artifact location. Only interactive terminal sessions include short progress guidance in the user’s language; print, JSON, and RPC do not. It advertises only currently eligible access routes and never advertises the former `context_memory` callable. Pi's stock instructions and undiscovered workspace text are absent. Pi-discovered `AGENTS.md` or `CLAUDE.md` files are included by default in native discovery order; `--no-context-files` opts out. Automatic prompt-template injection remains disabled. Discovered context files and Pi-generated tool, MCP, and skill metadata do not count toward the Pilcrow prose limit.
+Given a new prompt, the model receives at most 200 words of Pilcrow-authored prose explaining autonomy, the retained Bash tool and its conditional MCP discovery route, context editing, the meter and completion by replying without a tool call. The prompt describes transcript editing in system instructions outside the editable conversation, without teaching adoption timing, exit-code behavior, or a checklist of what to keep. It assigns the agent ownership of its approach and directs it to work accurately and efficiently. When editing is available, it assigns the agent responsibility for active context maintenance throughout the task and for resolving rejected edits. It describes the appended request-local status line in FreeHand’s wording, adapted to the reported turn count, without a separate instruction to use the Pilcrow meter. At completion it asks for the result and, when applicable, the artifact location. Only interactive terminal sessions append FreeHand’s interactive paragraph; there is no separate progress instruction. It advertises only currently eligible access routes and never advertises the former `context_memory` callable. Pi's stock instructions and undiscovered workspace text are absent. Pi-discovered `AGENTS.md` or `CLAUDE.md` files are included by default in native discovery order; `--no-context-files` opts out. Automatic prompt-template injection remains disabled. Discovered context files and Pi-generated tool, MCP, and skill metadata do not count toward the Pilcrow prose limit.
 
 <!-- focused-spec:id=PH-04.context-files -->
 #### Scenario: Project context uses Pi discovery and opt-out
@@ -22,22 +22,22 @@ Given a new prompt, the model receives at most 200 words of Pilcrow-authored pro
 <!-- focused-spec:id=PH-25.prompt-access -->
 #### Scenario: The model sees only the available transcript access routes
 - **WHEN** an ordinary request is built with or without an eligible Bash edit route, including after a rewrite and reopen
-- **THEN** the system prompt explains how to use the meter and how to conclude in all cases; when at least one edit route is available, it also explains automatic adoption and carrying forward the task, constraints, key decisions, evidence, and next steps, advertises `$PILCROW_CONTEXT_FILE` only for eligible Bash, and omits the editing instructions when neither route is available; neither the instructions nor a live path appears in the editable transcript
+- **THEN** the system prompt describes the appended status line and how to conclude in all cases; it advertises `$PILCROW_CONTEXT_FILE` only for eligible Bash and omits the editing instructions when that route is unavailable; neither the instructions nor a live path appears in the editable transcript
 
 <!-- focused-spec:id=PH-04.interactive-progress -->
-#### Scenario: Only interactive terminals receive progress guidance
+#### Scenario: Only interactive terminals receive the FreeHand interactive paragraph
 - **WHEN** `pc` builds an ordinary request for a native interactive terminal, including one with no transcript tool available, or for print, JSON, or RPC mode
-- **THEN** only the interactive prompt asks for a brief update before the first tool and at meaningful findings, changes of plan, or blockers; updates use the user’s language and accompany a tool call when work remains. Both interactive and headless prompts ask for the result and any applicable artifact location in a final tool-free reply, within the 200-word authored budget.
+- **THEN** the authored prompt ends with the shared meter and tool-free completion paragraph followed only in an interactive terminal by FreeHand’s interactive paragraph verbatim. It does not add a separate progress paragraph, and the authored text stays within 200 words.
 
 <!-- focused-spec:id=PH-04.task-agency -->
 #### Scenario: The prompt gives the agent ownership of its approach
 - **WHEN** an ordinary provider request is made with or without transcript editing tools
-- **THEN** its system prompt directs the agent to take responsibility for the task and choose an accurate and efficient approach, without prescribing a sequence of work or changing the existing workspace-authority boundary
+- **THEN** its system prompt directs the agent to take responsibility for the task and choose an accurate and efficient approach, using FreeHand’s opening paragraph verbatim, without prescribing a sequence of work. Pilcrow keeps its workspace-authority rule in a separate paragraph
 
 <!-- focused-spec:id=PH-04.context-agency -->
-#### Scenario: The agent chooses whether and when to edit context
+#### Scenario: The agent owns context maintenance and recovery from rejected edits
 - **WHEN** an ordinary provider request is made with or without the Bash transcript editing route
-- **THEN** if editing is available, its system prompt presents removing, shortening, or reorganizing context as an optional capability, without prescribing when to do it; if editing is unavailable, the prompt omits that capability
+- **THEN** only an eligible prompt tells the agent to maintain its context throughout the task, not just near the limit, and not to silently abandon a rejected edit: diagnose the rejection, correct the edit and verify that it was applied
 
 ### Requirement: PH-23 · Bash access to session MCP
 

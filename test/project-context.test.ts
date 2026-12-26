@@ -24,7 +24,7 @@ test('PH-04 forwards Pi-discovered context by default and honors --no-context-fi
     assert.deepEqual(request.tools?.map(tool => tool.function.name), ['bash']);
     const system = request.messages.filter(msg => msg.role === 'system' || msg.role === 'developer');
     const wire = JSON.stringify(system);
-    assert.match(wire, /You are Pilcrow/);
+    assert.match(wire, /You are a coding agent\. You run inside a minimal framework/);
     assert.doesNotMatch(wire, /You are a coding assistant running inside pi/);
     for (const marker of [projectMarker, profileMarker]) {
       assert.equal(wire.split(marker).length - 1, useContext ? 1 : 0, marker);
