@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { Theme, getMarkdownTheme, type InteractiveMode, type SettingsManager, type ThemeAppearance, type ThemeBg, type ThemeColor } from '@earendil-works/pi-coding-agent';
 import { detectCapabilities, getTerminalColorMode, rgbColor } from '@earendil-works/pi-tui';
@@ -6,7 +8,7 @@ import { goldPalette, goldPalettes, goldText, isPolishedGold, polishedGold } fro
 import type { Diagnostics } from '../diagnostics.js';
 
 const names = { light: 'pilcrow-light', dark: 'pilcrow-dark' } as const;
-const automatic = names.light + '/' + names.dark;
+export const defaultThemePair = names.light + '/' + names.dark;
 const hex = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0');
 
 function bundledTheme(appearance: ThemeAppearance, settings: SettingsManager) {
@@ -49,13 +51,36 @@ function bundledTheme(appearance: ThemeAppearance, settings: SettingsManager) {
   return Object.defineProperty(theme, polishedGold, { value: true });
 }
 
+// Only check the selected profile's own theme documents, never the project or
+// package loader. Pi uses the declared name, not necessarily the file name.
+function profileOverridesPair(agentDir: string) {
+  const dir = join(agentDir, 'themes');
+  let files;
+  try { files = readdirSync(dir, { withFileTypes: true }); }
+  catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  return files.some(file => {
+    if (!file.name.endsWith('.json') || !file.isFile()) return false;
+    try {
+      const { name } = JSON.parse(readFileSync(join(dir, file.name), 'utf8').replace(/^\uFEFF/, ''));
+      return name === names.dark || name === names.light;
+    } catch { return false; } // Ignore invalid documents as Pi does.
+  });
+}
+
+export function trustPromptTheme(settings: SettingsManager, agentDir: string, name: string | undefined) {
+  const appearance = name === names.light ? 'light' : name === names.dark ? 'dark' : undefined;
+  if (!appearance || profileOverridesPair(agentDir)) return;
+  try { return bundledTheme(appearance, settings); }
+  catch { return undefined; } // A cosmetic failure must not block a trust decision.
+}
+
 // The loader and controller share this cwd-bound manager. Keep the overlay in
 // its getter, so trust, reload and explicit native writes remain Pi-owned.
 export function terminalThemePolicy(settings: SettingsManager, disabled = false) {
   const getThemeSetting = settings.getThemeSetting.bind(settings);
   let available = false;
   let failed = false;
-  settings.getThemeSetting = () => getThemeSetting() ?? (available ? automatic : undefined);
+  settings.getThemeSetting = () => getThemeSetting() ?? (available ? defaultThemePair : undefined);
   return {
     selection(explicit?: string) {
       if (disabled) return 'disabled';

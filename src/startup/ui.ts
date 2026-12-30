@@ -6,6 +6,9 @@ import {
   type ProjectTrustContext, type SettingsManager,
 } from '@earendil-works/pi-coding-agent';
 import { getKeybindings, KeybindingsManager, ProcessTerminal, setCapabilityOverrides, setKeybindings, TUI_KEYBINDINGS, TuiMainScreen, type KeybindingsConfig, type Component, type ProgramStatus } from '@earendil-works/pi-tui';
+import { defaultThemePair, trustPromptTheme } from './pilcrow-theme.js';
+import { projectTrustPrompt } from './project-trust.js';
+import { trustSelector } from './trust-selector.js';
 import type { SessionSelectionUI } from './session-selection.js';
 
 type BlockedKind = NonNullable<ProgramStatus['kind']>;
@@ -50,8 +53,7 @@ function startupTheme(setting: string | undefined): string | undefined {
   return auto[background === 7 || background >= 9 && background <= 15 ? 0 : 1];
 }
 
-// Own the terminal only for the lifetime of a single startup dialog. All input
-// handling and list rendering remain in Pi's public native components.
+// Own the terminal only for the lifetime of a single startup dialog.
 async function dialog(settings: SettingsManager, build: (ui: TuiMainScreen, finish: (value?: string) => void) => {
   component: Component; focus?: Component; dispose?: () => void;
 }, agentDir: string, theme: string | undefined, status?: { kind: BlockedKind; message: string }): Promise<string | undefined> {
@@ -79,16 +81,23 @@ async function dialog(settings: SettingsManager, build: (ui: TuiMainScreen, fini
   }
 }
 
-export function startupUI(settings: SettingsManager, mode: ProjectTrustContext['mode'], agentDir = getAgentDir(), theme?: string): SessionSelectionUI & {
+export function startupUI(settings: SettingsManager, mode: ProjectTrustContext['mode'], agentDir = getAgentDir(), theme?: string, noThemes = false): SessionSelectionUI & {
   trustContext(cwd: string): ProjectTrustContext;
 } {
   const hasUI = mode === 'tui';
-  const select = (title: string, options: string[], kind: BlockedKind = 'question') => dialog(settings, (ui, finish) => {
+  const select = (title: string, options: string[], kind: BlockedKind = 'question', projectTrust = false) => dialog(settings, (ui, finish) => {
+    if (projectTrust && !noThemes) {
+      const name = startupTheme(theme ?? settings.getThemeSetting() ?? defaultThemePair);
+      const palette = trustPromptTheme(settings, agentDir, name);
+      if (palette) return { component: trustSelector(palette, title, options, finish) };
+    }
     const component = new ExtensionSelectorComponent(title, options, finish, () => finish(), { tui: ui });
     return { component, dispose: () => component.dispose() };
   }, agentDir, theme, { kind, message: title.split('\n', 1)[0] });
   const trustUI: TrustUI = {
-    select: (title, options, opts) => hasUI ? select(title, options, opts?.blockedKind) : Promise.resolve(undefined),
+    select: (title, options, opts) => hasUI
+      ? select(title, options, opts?.blockedKind, !!opts && projectTrustPrompt in opts)
+      : Promise.resolve(undefined),
     confirm: async (title, message, opts) => hasUI && (await select(
       title + '\n' + message, ['Yes', 'No'], opts?.blockedKind ?? 'permission')) === 'Yes',
     input: (title, placeholder, opts) => hasUI ? dialog(settings, (ui, finish) => {

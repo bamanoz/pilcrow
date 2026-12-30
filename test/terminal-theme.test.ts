@@ -258,6 +258,41 @@ async function projectTheme(f: Awaited<ReturnType<typeof fixture>>, name: string
   await writeFile(join(dir, 'settings.json'), JSON.stringify({ theme: name }));
 }
 
+test('PH-02 colors the project trust prompt before chat', pty, async t => {
+  const dark = ['2;230;162;60', '2;189;131;64'] as const;
+  const light = ['2;138;82;0', '2;135;83;29'] as const;
+  for (const [settings, args, background, palette, chat] of [
+    [{}, [], '', dark, 'dark'],
+    [{}, [], '0;15', light, 'pilcrow-light'],
+    [{ theme: 'pilcrow-light' }, [], '15;0', light, 'pilcrow-light'],
+    [{ theme: 'system' }, ['--use-theme', 'pilcrow-dark'], '0;15', dark, 'pilcrow-dark'],
+    [{}, ['--no-themes'], '15;0', undefined, 'system'],
+    [{}, ['--use-theme', 'system'], '15;0', undefined, 'system'],
+    [{ theme: 'pilcrow-light/pilcrow-dark' }, [], '0;15', light, 'pilcrow-light'],
+    [{}, [], '15;0', undefined, 'system'],
+  ] as const) {
+    const f = await profile(t, { defaultProjectTrust: 'ask', ...settings });
+    if (!palette && !args.length) await collision(f);
+    await projectTheme(f, 'dark');
+    const title = 'Trust project folder?';
+    const navigate = chat === 'dark'
+      ? 'send -- "j"\nsend -- "j"\n' + tap('Trust (this session only)') + 'send -- "\\r"\n'
+      : 'send -- "\\033"\n';
+    const raw = await probe(f, [...regular, '--no-session', ...await inspection(f), ...args],
+      tap(title) + tap('cancel') + navigate + tap('ACTIVE_startup_' + chat), { COLORFGBG: background });
+    const prompt = raw.split('ACTIVE_startup_')[0]!;
+    if (palette) {
+      style(prompt, title, palette[0], true);
+      style(prompt, '→ ', palette[0]);
+      style(prompt, 'Trust', palette[0], false);
+      style(prompt, '────', palette[1]);
+    } else {
+      assert.ok(stylesAt(prompt, title).length > 0);
+      assert.ok(stylesAt(prompt, title).every(s => s.fg !== dark[0] && s.fg !== light[0]));
+    }
+  }
+});
+
 test('PH-31 preserves CLI and trusted profile theme precedence', pty, async t => {
   const f = await profile(t, { theme: 'system' });
   await projectTheme(f, 'pilcrow-dark');

@@ -60,7 +60,7 @@ export async function runWorkingSession(argv: string[], exclusions: string[], su
   const startupSettings = SettingsManager.create(cwd, agentDir);
   const global = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
   configureNetwork(global);
-  const ui = startupUI(global, mode, agentDir, parsed.useTheme);
+  const ui = startupUI(global, mode, agentDir, parsed.useTheme, parsed.noThemes);
   const restoreConsole = mode === 'tui' ? undefined : separateConsole();
   const output = mode === 'tui' ? undefined : separateOutput();
   try {

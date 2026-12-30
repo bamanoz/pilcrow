@@ -1,4 +1,37 @@
 scopes:
+  theme-project-trust-prompt:
+    PH-02.indexed-amber:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 indexed color keeps the original amber mark"
+    PH-02.llama-sdk-exception:
+      evidence:
+        - "node-test::test/context-transcript.test.ts::PH-02 SDK startup omits only the implicit llama.cpp integration"
+    PH-02.pilcrow-mark:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 shows the five-row Pilcrow mark and native hints in a PTY"
+        - "node-test::test/resume.test.ts::PH-02 startup mark uses the amber for light and keeps native help"
+        - "node-test::test/resume.test.ts::PH-02 stops the startup sweep on fast exit"
+    PH-02.quiet-startup:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 quiet startup hides the Pilcrow mark"
+    PH-02.resume-hint:
+      evidence:
+        - "node-test::test/resume.test.ts::the interactive quit hint resumes the same session through pc"
+    PH-02.tool-presentation:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 styles model Bash without changing its results"
+    PH-02.user-presentation:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 user extensions override Pilcrow presentation on startup and after reload"
+    PH-02.wordmark:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 uses the Pilcrow wordmark on Apple Terminal"
+    PH-02.working-indicator:
+      evidence:
+        - "node-test::test/resume.test.ts::PH-02 shows the Pilcrow working indicator only during an active response"
+    PH-02.trust-palette:
+      evidence:
+        - "node-test::test/terminal-theme.test.ts::PH-02 colors the project trust prompt before chat"
   pilcrow-tool-exclusions:
     PH-47.accumulation:
       evidence:

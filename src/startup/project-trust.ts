@@ -6,6 +6,9 @@ import {
 import { realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+// Only the built-in decision, never a selector requested by an extension.
+export const projectTrustPrompt = Symbol('project trust prompt');
+
 interface TrustChoice {
   label: string;
   trusted: boolean;
@@ -96,9 +99,10 @@ export class StartupProjectTrust {
     if (this.options.defaultTrust !== 'ask') return this.options.defaultTrust === 'always';
     if (!context.hasUI) return false;
     const available = choices(cwd);
+    const options = { blockedKind: 'permission', [projectTrustPrompt]: true } as const;
     const label = await context.ui.select(
       `Trust project folder?\n${cwd}\n\nThis allows pc to load .pi settings and resources, install missing project packages, and execute project extensions.`,
-      available.map(choice => choice.label), { blockedKind: 'permission' },
+      available.map(choice => choice.label), options,
     );
     const selected = available.find(choice => choice.label === label);
     if (selected?.updates.length) this.#store.setMany(selected.updates);
