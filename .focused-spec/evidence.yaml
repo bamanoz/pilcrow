@@ -44,12 +44,16 @@ scopes:
       evidence:
         - 'node-test::test/resume.test.ts::PH-47 the interactive quit hint preserves tool exclusions'
   unify-configured-tool-access:
+    PH-05.restore-bash:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 restores Bash on reopen without rewriting saved history"
     PH-05.native-default-tools:
       evidence:
         - "node-test::test/bash-settings.test.ts::PH-05 Pi profiles and CLI cannot add model tools"
     PH-05.fixed-dispatch:
       evidence:
         - "node-test::test/bash-settings.test.ts::PH-05 replacement Bash is the only direct callable"
+        - "node-test::test/bash-settings.test.ts::PH-05 required Bash still honors native tool-call denial"
     PH-46.prompt-catalog:
       evidence:
         - "node-test::test/configured-tools.test.ts::PH-46 the request meter explains configured tool discovery without listing tools"
@@ -64,7 +68,7 @@ scopes:
         - "node-test::test/configured-tools.test.ts::PH-46 explicit CLI exclusions remove configured tools from all routes"
     PH-46.bash-excluded:
       evidence:
-        - "node-test::test/configured-tools.test.ts::PH-46 excluding Bash removes the live helper route"
+        - "node-test::test/configured-tools.test.ts::PH-46 Bash stays available without reopening excluded helper routes"
     PH-46.live-session:
       evidence:
         - "node-test::test/configured-tools.test.ts::PH-46 configured tool access follows the live session"
@@ -292,9 +296,13 @@ scopes:
       evidence:
         - "node-test::test/bash-settings.test.ts::PH-05 Pi profiles and CLI cannot add model tools"
         - "node-test::test/resume.test.ts::PH-02 user extensions override Pilcrow presentation on startup and after reload"
+    PH-05.restore-bash:
+      evidence:
+        - "node-test::test/bash-settings.test.ts::PH-05 restores Bash on reopen without rewriting saved history"
     PH-05.fixed-dispatch:
       evidence:
         - "node-test::test/bash-settings.test.ts::PH-05 replacement Bash is the only direct callable"
+        - "node-test::test/bash-settings.test.ts::PH-05 required Bash still honors native tool-call denial"
     PH-25.edit-after-nonzero:
       evidence:
         - "node-test::test/context-transcript.test.ts::PH-25 adopts a valid Bash edit despite nonzero exit"

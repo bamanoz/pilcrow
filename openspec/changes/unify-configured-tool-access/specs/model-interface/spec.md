@@ -1,17 +1,22 @@
 ## MODIFIED Requirements
 
 ### Requirement: PH-05 · Bash-only model tools
-Pilcrow MUST expose only a tool named `bash`, or none when Bash is disabled. A trusted Pi extension MAY replace the default retained Bash. Configuration, extensions and MCP MUST NOT add any other direct model tool. Resolved profile and trusted-project defaults keep Bash even when omitted, explicitly removed, or empty. Native CLI selection and exclusion can still disable Bash without changing settings.
+Pilcrow MUST keep `bash` as its sole direct model tool across Pi defaults, startup flags, and saved loadouts. Preserve Pi settings, old history, other tools’ restrictions, project trust and native execution hooks. Trusted extensions MAY replace the handler.
 
 <!-- focused-spec:id=PH-05.native-default-tools -->
 #### Scenario: Pi configuration cannot add an agent tool
 - **WHEN** a fresh or reloaded Pilcrow session reads a Pi profile or trusted project that selects built-ins, Codemode, or an extension-registered tool, including empty or modifier-only defaults and selection via CLI
-- **THEN** every ordinary provider request advertises only the selected Bash schema, or no tools when Bash is disabled through the CLI; the profile retains its non-tool settings and remains unchanged on disk
+- **THEN** every ordinary provider request advertises only the Bash schema; the profile retains its non-tool settings and remains unchanged on disk. A CLI conflict emits one startup warning in the TUI or on stderr, not in headless response output
 
 <!-- focused-spec:id=PH-05.fixed-dispatch -->
 #### Scenario: Bash can be replaced without adding direct model calls
 - **WHEN** an extension registers another tool or tries to replace Bash, or a provider sends an undeclared call to Pi or Codemode
-- **THEN** no direct non-Bash handler executes; when Bash is selected the configured replacement handler runs if present, otherwise the retained handler runs. The stock Bash MCP route is unchanged
+- **THEN** no direct non-Bash handler executes; the configured replacement handler runs if present, otherwise the retained handler runs. The stock Bash MCP route is unchanged
+
+<!-- focused-spec:id=PH-05.restore-bash -->
+#### Scenario: An older saved loadout without Bash does not disable it on reopen
+- **WHEN** pc opens saved history from Pi that did not have Bash active
+- **THEN** the next ordinary request declares Bash, it executes through the native tool-call path, and the existing history remains unchanged
 
 ## ADDED Requirements
 
@@ -40,9 +45,9 @@ Pilcrow MUST expose eligible non-MCP tools loaded by native Pi from profile and 
 - **THEN** the tool is absent from provider declarations and `pc tool list`; `pc tool describe` and `pc tool call` reject the exact name, and its handler does not run
 
 <!-- focused-spec:id=PH-46.bash-excluded -->
-#### Scenario: Explicit Bash exclusion disables the shell helper
+#### Scenario: Bash exemption preserves other helper exclusions
 - **WHEN** `--exclude-tools` matches Bash by exact name or Pi-supported pattern
-- **THEN** Bash is not declared or executable, the request meter omits the `pc tool` usage hint, and the helper cannot dispatch without a live Bash invocation
+- **THEN** Bash remains declared and executable with a startup notice; any other matching tools remain unavailable through their helpers and unrelated tools retain their existing eligibility
 
 <!-- focused-spec:id=PH-46.live-session -->
 #### Scenario: Discovery and dispatch follow live session policy

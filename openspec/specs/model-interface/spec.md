@@ -77,14 +77,20 @@ Pilcrow MUST preserve its model-visible defaults and offer a shell interface to 
 - **THEN** Bash does not expose or execute the tool and remains available when selected
 
 ### Requirement: PH-05 · Bash-only model tools
-Pilcrow MUST expose only a tool named `bash`, or none when Bash is disabled. A trusted Pi extension MAY replace the default retained Bash. Configuration, extensions and MCP MUST NOT add any other direct model tool.
+Pilcrow MUST keep `bash` as its sole direct model tool across Pi defaults, startup flags, and saved loadouts. Preserve Pi settings, old history, other tools’ restrictions, project trust and native execution hooks. Trusted extensions MAY replace the handler.
 
 <!-- focused-spec:id=PH-05.native-default-tools -->
 #### Scenario: Pi configuration cannot add an agent tool
 - **WHEN** a fresh or reloaded Pilcrow session reads a Pi profile or trusted project that selects built-ins, Codemode, or an extension-registered tool, including selection via CLI
-- **THEN** every ordinary provider request advertises only the selected Bash schema, or no tools when Bash is deselected; the profile retains its non-tool settings and remains unchanged on disk
+- **THEN** every ordinary provider request advertises only the Bash schema; the profile retains its non-tool settings and remains unchanged on disk. A CLI conflict emits one startup warning in the TUI or on stderr, not in headless response output
 
 <!-- focused-spec:id=PH-05.fixed-dispatch -->
 #### Scenario: Bash can be replaced without adding direct model calls
 - **WHEN** an extension registers another tool or tries to replace Bash, or a provider sends an undeclared call to Pi or Codemode
-- **THEN** no non-Bash handler executes; when Bash is selected the configured replacement handler runs if present, otherwise the retained handler runs. The stock Bash MCP route is unchanged
+- **THEN** no non-Bash handler executes; the configured replacement handler runs if present, otherwise the retained handler runs. The stock Bash MCP route is unchanged
+
+
+<!-- focused-spec:id=PH-05.restore-bash -->
+#### Scenario: An older saved loadout without Bash does not disable it on reopen
+- **WHEN** pc opens saved history from Pi that did not have Bash active
+- **THEN** the next ordinary request declares Bash, it executes through the native tool-call path, and existing entries are not rewritten

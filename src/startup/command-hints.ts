@@ -37,10 +37,11 @@ export function installCliCommandHints({ help = false, exclusions = [] }: { help
             '  bash       - Run commands in a persistent Bash shell',
             '',
           ].join(newline))
-          .replace(stockToolExamples, '  # Run without Bash\n  pc --exclude-tools bash')
+          .replace(/^  --no-tools, -nt[^\n]*/m, '  --no-tools, -nt                Keep only the required Bash tool')
+          .replace(stockToolExamples, '  # Disable extra tools without disabling Bash\n  pc --no-tools')
           .replace(stockExcludeHelp, [
             '  --exclude-tools, -xt <tools>   Exclude comma-separated names or * patterns for this run; repeat to add',
-            '                                 Takes precedence over --tools; applies to Bash, configured tools and MCP tools',
+            '                                 Takes precedence over --tools for all tools except required Bash',
           ].join('\n'))
           .replace(stockMcpExample, '  # Select Bash as the direct model tool\n  pc --tools bash')
           .replace(stockExcludeExample, "  # Keep Bash; exclude a configured tool and one server’s MCP tools\n  pc --exclude-tools jig -xt 'mcp__github__*'");

@@ -162,12 +162,13 @@ test('PH-47 MCP exclusions remove access without disabling the server', async t 
 });
 
 test('PH-23 Bash MCP denies unavailable calls without dispatch', async t => {
-  for (const { config, args, bashActive, project } of [
-    { config: { enabled: false }, args: [], bashActive: true },
-    { config: { exposure: 'hidden' }, args: [], bashActive: true },
-    { config: {}, args: ['--exclude-tools', 'mcp__*'], bashActive: true },
-    { config: {}, args: ['--exclude-tools', 'bash'], bashActive: false },
-    { config: {}, args: ['--no-approve'], bashActive: true, project: true },
+  for (const { config, args, project } of [
+    { config: { enabled: false }, args: [] },
+    { config: { exposure: 'hidden' }, args: [] },
+    { config: {}, args: ['--exclude-tools', 'mcp__*'] },
+    { config: {}, args: ['--exclude-tools', '*'] },
+    { config: {}, args: ['--no-tools', '--tools', 'bash,mcp__*'] },
+    { config: {}, args: ['--no-approve'], project: true },
   ]) {
     const f = await setup(t, config);
     if (project) {
@@ -178,8 +179,7 @@ test('PH-23 Bash MCP denies unavailable calls without dispatch', async t => {
     const run = await f.run('Check unavailable route.', args);
     checkRun(run);
     const denied = output(run, 'denied');
-    if (bashActive) assert.equal(denied.isError, true);
-    else assert.match(denied.output, /bash/i);
+    assert.equal(denied.isError, true);
     noHint(f.requests);
     const receipts = await f.receipts();
     assert.deepEqual(receipts.filter(entry => entry.event === 'call'), []);

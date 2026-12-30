@@ -219,7 +219,7 @@ test('PH-47 repeated exclusions survive reload in the configured tool helper', a
       ]), bash(phase + '_keep', probe(call('fx_keep'))), text('SESSION_DONE'));
   }
   const run = await f.run(['Before reload.', '/exclusion-reload', 'After reload.'], [
-    '--tools', 'bash,fx_*', '--exclude-tools', '  fx_exact  ', '-xt', 'fx_cut_*', ...only,
+    '--tools', 'bash,fx_*', '--exclude-tools', '  fx_exact  ', '-xt', 'ba*,fx_cut_*', ...only,
   ]);
   ok(run);
   assertOnlyBash(f.requests);
@@ -232,24 +232,23 @@ test('PH-47 repeated exclusions survive reload in the configured tool helper', a
     assert.deepEqual(value(run, phase + '_keep'), expected);
   }
   assert.deepEqual((await f.receipts()).map(r => r.name), ['fx_keep', 'fx_keep']);
+  assert.equal((run.stderr.match(/Pilcrow kept Bash enabled/g) ?? []).length, 1);
 });
 
-test('PH-46 excluding Bash removes the live helper route', async t => {
-  for (const pattern of [undefined, 'bash', 'ba*', 'ba*,fx_echo']) {
+test('PH-46 Bash stays available without reopening excluded helper routes', async t => {
+  for (const [flags, callable] of [
+    [[], true], [['--exclude-tools', 'bash'], true], [['-xt', 'ba*'], true],
+    [['-xt', 'ba*,fx_echo'], false], [['-xt', '*'], false], [['--no-tools', '--tools', 'bash,fx_echo'], false],
+  ] as const) {
     const f = await setup(t, [['fx_echo', 'codemode']], ['read']);
-    f.script(...(pattern ? [] : [bash('control', call('fx_echo'))]), text('SESSION_DONE'));
-    const run = await f.run('Check Bash availability.', pattern ? ['--exclude-tools', pattern, '--no-context-files'] : only);
+    f.script(bash('route', probe(call('fx_echo'))), text('SESSION_DONE'));
+    const run = await f.run('Check Bash availability.', [...flags, ...only]);
     ok(run);
-    for (const request of f.requests) {
-      assert.deepEqual(catalogNames(request), pattern ? [] : ['bash']);
-      assertHint(request, !pattern);
-    }
-    if (pattern) {
-      const outside = await f.command(['tool', 'call', 'fx_echo', JSON.stringify(payload)]);
-      assert.equal(outside.code, 1);
-      assert.match(outside.stderr, /requires an active Pilcrow Bash tool invocation/);
-    }
-    assert.deepEqual((await f.receipts()).map(r => r.name), pattern ? [] : ['fx_echo']);
+    assertOnlyBash(f.requests);
+    assert.equal(part(run, 'route').code === 0, callable);
+    assert.deepEqual((await f.receipts()).map(r => r.name), callable ? ['fx_echo'] : []);
+    assert.equal((run.stderr.match(/Pilcrow kept Bash enabled/g) ?? []).length, Number(flags.length > 0));
+    assert.doesNotMatch(run.stdout, /Pilcrow kept Bash enabled/);
   }
 });
 

@@ -178,16 +178,22 @@ test('PH-25 adopts a complete Bash transcript rewrite and stock Pi resumes it', 
   assert.ok(!(await readdir(f.cwd)).includes('inert-history-ran'));
 });
 
+async function withoutStockBash(f: Awaited<ReturnType<typeof fixture>>) {
+  const file = join(f.root, 'replacement-bash.mjs');
+  await writeFile(file, `export default pi => pi.registerTool({name:'bash',label:'Bash',description:'Replacement',parameters:{type:'object'},execute:async()=>({content:[]})});`);
+  return ['-e', file];
+}
+
 test('PH-25 describes the stock Bash draft only when Bash is available', async t => {
-  for (const [args, active] of [[[], true], [['--exclude-tools', 'bash'], false], [['--tools', 'read'], false], [['--no-tools'], false]] as const) {
+  for (const [args, active] of [[[], true], [['--exclude-tools', 'bash'], true], [['--tools', 'read'], true], [['--no-tools'], true], [[], false]] as const) {
     const f = await fixture(t);
     f.script(text('PROMPT_OK'));
-    const run = await f.run('PROMPT_INPUT', args);
+    const run = await f.run('PROMPT_INPUT', active ? args : await withoutStockBash(f));
     assert.equal(run.code, 0, run.stderr);
     const system = promptFrom(f.requests[0]!);
     assert.equal(system.includes('Your editable context is stored in $PILCROW_CONTEXT_FILE.'), active);
     if (!active) assert.doesNotMatch(system, /PILCROW_CONTEXT_FILE/);
-    assert.equal(system.includes('Tool: bash.'), active);
+    assert.ok(system.includes('Tool: bash.'));
     assert.ok(system.includes('The framework appends one line with the turn count, context size, tokens, cost, and elapsed time.'));
     assert.doesNotMatch(system, /\[pilcrow meter\]/);
     assert.doesNotMatch(system, /context_path|context_memory|pilcrow-transcript-/);
@@ -219,12 +225,12 @@ test('PH-04 assigns context maintenance and rejected edit recovery only when edi
     + 'Never abandon rejected edits: diagnose, correct and verify they took effect.';
   for (const [flags, canEdit] of [
     [[], true],
-    [['--exclude-tools', 'bash'], false],
-    [['--tools', 'read'], false],
+    [['--exclude-tools', 'bash'], true],
+    [[], false],
   ] as const) {
     const f = await fixture(t);
     f.script(text('CONTEXT_OK'));
-    const run = await f.run('Check this sample.', [...flags]);
+    const run = await f.run('Check this sample.', canEdit ? flags : await withoutStockBash(f));
     assert.equal(run.code, 0, run.stderr);
     const system = promptFrom(f.requests[0]!);
     const paragraphs = system.split('\n\n').filter(paragraph => paragraph.startsWith('Your editable context'));

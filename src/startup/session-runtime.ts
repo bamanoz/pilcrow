@@ -1,4 +1,4 @@
-import { restrictModelTools } from './model-tools.js';
+import { bashRequiredNotice, flagsDisableBash, keepBashOnStartup, restrictModelTools } from './model-tools.js';
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
@@ -49,6 +49,7 @@ export function sessionRuntimeFactory({ cwd, agentDir, parsed, mode, global, ui,
   cleanupDiagnostics: Diagnostics;
   interactiveDiagnostics?: Diagnostics;
 }): CreateAgentSessionRuntimeFactory {
+  let reportedBashOverride = false;
   const restart = supervisor && restartCommand(supervisor, parsed, cwd);
   const paths = (list: string[] | undefined) => list?.map(value => isRegistrySource.test(value.trim()) ? value : startupPath(cwd, value));
   return async target => {
@@ -132,10 +133,15 @@ export function sessionRuntimeFactory({ cwd, agentDir, parsed, mode, global, ui,
     }
     const created = await createAgentSessionFromServices({ services, sessionManager: tx.session.manager, sessionStartEvent: target.sessionStartEvent,
       model, thinkingLevel: parsed.thinking ?? resolved?.thinkingLevel ?? preferred?.thinkingLevel,
-      scopedModels: scope.scopedModels, tools: parsed.tools, excludeTools: parsed.excludeTools, noTools: parsed.noTools ? 'all' : undefined });
+      scopedModels: scope.scopedModels, tools: parsed.noTools ? undefined : parsed.tools, excludeTools: parsed.excludeTools, noTools: parsed.noTools ? 'all' : undefined });
     if (created.session.model && (parsed.thinking || resolved?.thinkingLevel)) created.session.setThinkingLevel(created.session.thinkingLevel);
     if (created.modelFallbackMessage && created.session.model) diagnostics.push({ type: 'warning', message: created.modelFallbackMessage });
-    restrictModelTools(created.session, createDiagnostics(), parsed.noTools === true);
+    keepBashOnStartup(created.session);
+    restrictModelTools(created.session, createDiagnostics());
+    if (!reportedBashOverride && flagsDisableBash(parsed)) {
+      reportedBashOverride = true;
+      diagnostics.push({ type: 'warning', message: bashRequiredNotice });
+    }
     session = created.session;
     tx.attach(session);
     return { ...created, services, diagnostics };

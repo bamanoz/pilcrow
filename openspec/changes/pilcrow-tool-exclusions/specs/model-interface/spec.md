@@ -2,7 +2,7 @@
 
 ### Requirement: PH-47 · Invocation-scoped tool exclusions
 
-Pilcrow MUST combine all working CLI occurrences of `--exclude-tools` and `-xt` into one invocation-scoped denylist using Pi's canonical names and `*` patterns. Exclusions MUST take precedence over settings and CLI tool selection for model and stock helper access, including after reload and session replacement.
+Pilcrow MUST combine all working CLI occurrences of `--exclude-tools` and `-xt` into one invocation-scoped denylist using Pi's canonical names and `*` patterns. Except for the required `bash` tool, exclusions MUST take precedence over settings and CLI tool selection for model and stock helper access, including after reload and session replacement.
 
 <!-- focused-spec:id=PH-47.accumulation -->
 #### Scenario: An added exclusion does not undo a previous exclusion
@@ -17,4 +17,4 @@ Pilcrow MUST combine all working CLI occurrences of `--exclude-tools` and `-xt` 
 <!-- focused-spec:id=PH-47.resume -->
 #### Scenario: The printed quit command retains the denylist
 - **WHEN** a saved interactive session launched with multiple exclusions prints its quit command and the operator uses it to resume
-- **THEN** the command reopens that session with the same denylist, preserving literal wildcard patterns; excluded Bash does not become available again, including its stock helper and context-edit routes. Tool exclusions do not sandbox the shell or change persisted settings
+- **THEN** the command reopens that session with the same denylist, preserving literal wildcard patterns; Bash remains available with a startup notice, while exclusions continue to apply to other matching tools. Tool exclusions do not sandbox the shell or change persisted settings

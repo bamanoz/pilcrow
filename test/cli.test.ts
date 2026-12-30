@@ -20,10 +20,11 @@ test('PH-01 top-level help uses pc and preserves the Pi profile override', async
     assert.doesNotMatch(help, /^  (?:pi|ph|pilcrow) \[options\]/m);
     const toolNames = help.match(/^Built-in Tool Names:\n((?: {2}[^\n]+\n)+)/m)?.[1];
     assert.deepEqual(toolNames?.trim().split('\n').map(line => line.trim().split(/\s+/)[0]), ['bash']);
-    assert.match(help, /^  pc --exclude-tools bash$/m);
+    assert.match(help, /^  pc --no-tools$/m);
+    assert.match(help, /--no-tools, -nt.*required Bash/);
     assert.match(help, /^  pc --tools bash$/m);
     assert.match(help, /--exclude-tools, -xt <tools>.*repeat to add/);
-    assert.match(help, /Takes precedence over --tools.*Bash, configured tools and MCP tools/);
+    assert.match(help, /Takes precedence over --tools.*except required Bash/);
     assert.match(help, /^  pc --exclude-tools jig -xt 'mcp__github__\*'$/m);
     assert.doesNotMatch(help, /Read-only mode|--tools read,|--tools \+codemode|Codemode with only/);
   }

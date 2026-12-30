@@ -67,7 +67,7 @@ test('PH-47 the interactive quit hint preserves tool exclusions', { skip: !hasEx
   f.script(text('RESUME_FIXTURE_READY'));
   const output = await runTui(f, ['--no-approve', '--session-dir', f.sessionDir, '--session', f.session, '--tools', 'bash',
     '--exclude-tools', 'ba*', '-xt', 'jig', '--', 'Test exclusions.']);
-  assert.deepEqual(f.requests[0]?.tools?.map(tool => tool.function.name) ?? [], []);
+  assert.deepEqual(f.requests[0]?.tools?.map(tool => tool.function.name) ?? [], ['bash']);
   const hint = stripVTControlCharacters(output).match(/To resume this session:\r?\n([^\r\n]+)/)?.[1];
   assert.ok(hint?.startsWith('pc --'), output);
   assert.match(hint!, / --exclude-tools 'ba\*,jig'$/);
@@ -76,13 +76,17 @@ test('PH-47 the interactive quit hint preserves tool exclusions', { skip: !hasEx
   f.script(text('REOPENED_WITH_EXCLUSIONS'));
   const reopened = spawn('sh', ['-c', [f.executable, ...f.args].map(sh).join(' ') + hint!.slice(2) + ' ' +
     [...f.modelArgs, '--mode', 'json', '--no-approve', '--', 'Continue.'].map(sh).join(' ')], { cwd: f.cwd, env: f.env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let response = '';
-  for (const stream of [reopened.stdout, reopened.stderr]) stream.setEncoding('utf8').on('data', chunk => { response += chunk; });
+  let response = '', stderr = '';
+  reopened.stdout.setEncoding('utf8').on('data', chunk => { response += chunk; });
+  reopened.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
   assert.deepEqual(await once(reopened, 'close'), [0, null], response);
   assert.match(response, /REOPENED_WITH_EXCLUSIONS/);
   const request = f.requests.at(-1)!;
-  assert.deepEqual(request.tools?.map(tool => tool.function.name) ?? [], []);
-  assert.doesNotMatch(draftSystem(request), /PILCROW_CONTEXT_FILE/);
+  assert.deepEqual(request.tools?.map(tool => tool.function.name) ?? [], ['bash']);
+  assert.match(draftSystem(request), /PILCROW_CONTEXT_FILE/);
+  assert.match(stripVTControlCharacters(output), /Pilcrow kept Bash enabled/);
+  assert.doesNotMatch(response, /Pilcrow kept Bash enabled/);
+  assert.equal((stderr.match(/Pilcrow kept Bash enabled/g) ?? []).length, 1);
   assert.ok(request.messages.some(m => m.role === 'assistant' && m.content === 'RESUME_FIXTURE_READY'));
 });
 
@@ -408,9 +412,9 @@ test('PH-04 adds FreeHand interactive guidance only in the terminal', { skip: !h
 
   const noTools = await fixture(t);
   noTools.script(text('RESUME_FIXTURE_READY'));
-  await runTui(noTools, ['--no-approve', '--no-session', '--no-context-files', '--tools', 'read', '--', 'TUI without editing tools']);
+  await runTui(noTools, ['--no-approve', '--no-session', '--no-context-files', '--tools', 'read', '--', 'TUI with Bash omitted by CLI']);
   checkPrompt(noTools.requests[0], true);
-  assert.doesNotMatch(JSON.stringify(noTools.requests[0].messages), /PILCROW_CONTEXT_FILE|context_path\(\)/);
+  assert.match(draftSystem(noTools.requests[0]!), /PILCROW_CONTEXT_FILE/);
 
   for (const flags of [['-p'], ['--mode', 'json']]) {
     f.script(text('HEADLESS_PROMPT_OK'));
